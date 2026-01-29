@@ -1,3 +1,4 @@
+import { enableCompileCache } from "module";
 import { exit } from "process";
 import { createInterface } from "readline";
 
@@ -11,10 +12,18 @@ rl.prompt();
 
 rl.on("line", (line) => {
   const command = line.trim();
-  if (command === 'exit') {
+  const parts = command.split(/\s+/);
+  const cmdName = parts[0];
+
+  if (cmdName === 'exit') {
     process.exit(0);
-}
+  } else if (cmdName === 'echo') {
+    const args = parts.slice(1);
+    console.log(args.join(' '));
+  } else {
     console.log(`${command}: command not found`);
-    rl.prompt();
+  }
+  
+  rl.prompt();
 
 });
