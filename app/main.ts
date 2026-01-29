@@ -2,6 +2,8 @@ import { enableCompileCache } from "module";
 import { type } from "os";
 import { exit } from "process";
 import { createInterface } from "readline";
+import { accessSync, constants } from "fs";
+import { sep } from "path";
 
 const rl = createInterface({
   input: process.stdin,
@@ -25,7 +27,25 @@ rl.on("line", (line) => {
   }else if (typeArg === 'echo' || typeArg === 'exit' || typeArg === 'type') {
     console.log(`${typeArg} is a shell builtin`);
   } else {
-    console.log(`${typeArg}: not found`);
+    // search in PATH
+    const pathDirs = process.env.PATH?.split(':') || [];
+    let found = false;
+
+    for (const dir of pathDirs) {
+      const fullPath = dir + sep + typeArg;
+      try {
+        accessSync(fullPath, constants.X_OK);
+        console.log(`${typeArg} is ${fullPath}`);
+        found = true;
+        break;
+      } catch (error) {
+        // File doesn't exist or isn't executable, continue searching
+      }
+    }
+
+    if (!found) {
+      console.log(`${typeArg}: not found`);
+    }
     }
   } else if (cmdName === 'echo') {
     const args = parts.slice(1);
