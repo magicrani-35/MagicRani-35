@@ -1,3 +1,4 @@
+import { exit } from "process";
 import { createInterface } from "readline";
 
 const rl = createInterface({
@@ -10,12 +11,10 @@ rl.prompt();
 
 rl.on("line", (line) => {
   const command = line.trim();
-  if (command) {
+  if (command === 'exit') {
+    process.exit(0);
+}
     console.log(`${command}: command not found`);
-  }
-  rl.prompt();
-});
+    rl.prompt();
 
-rl.on("close", () => {
-  process.exit(0);
 });
