@@ -1,117 +1,140 @@
-import { createInterface } from "readline";
-import { constants } from "fs";
-import { readdir, access } from "fs/promises";
-import { exec } from "child_process";
+import { createInterface, Interface } from "readline";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { execFile } from "node:child_process";
+
+enum BuiltIns {
+  EXIT = "exit",
+  ECHO = "echo",
+  TYPE = "type",
+  PWD = "pwd",
+  CD = "cd"
+}
 
 const rl = createInterface({
   input: process.stdin,
   output: process.stdout,
 });
 
-const KNOWN_CMDS = {
-  'echo': (str: string) => console.log(str),
-  'type': (cmd: string) => verifyTypeCmd(cmd),
-  'invalidCmd': (cmd: string) => console.log(`${cmd}: command not found`),
-  'pwd': () => console.log(process.cwd()),
+function exit(rl: Interface) {
+  rl.close();
 }
 
-async function verifyTypeCmd(cmd: string) {
-  if (verifyIfIsBuildinFunc(cmd) || cmd === 'exit') {
-    console.log(`${cmd} is a shell builtin`);
+function echo(rl: Interface, content: string) {
+  rl.write(`${content}\n`);
+}
+
+
+async function findCommandInPath(command: string) {
+  const directories = process.env.PATH?.split(path.delimiter);
+  if (!directories) {
+    return null;
+  }
+
+  for (const directory of directories) {
+    try {
+      const stat = await fs.stat(directory);
+      if (!stat.isDirectory()) {
+        throw new Error(`${directory} is not a directory`);
+      }
+
+      const directoryFiles = await fs.readdir(directory);
+      if (directoryFiles.length === 0) {
+        throw new Error(`${directory} is empty`);
+      }
+
+      for (const file of directoryFiles) {
+        const filePath = path.join(directory, file);
+        const filePathCommand = filePath.slice(filePath.lastIndexOf("/") + 1);
+
+        if (filePathCommand === command) {
+          await fs.access(filePath, fs.constants.X_OK);
+          return filePath;
+        }
+      }
+    } catch (error) {}
+  }
+
+  return null;
+  }
+
+async function type(rl: Interface, command: string) {
+  if (Object.values(BuiltIns).includes(command as BuiltIns)) {
+    rl.write(`${command} is a shell builtin\n`);
     return;
   }
 
-  const result = await getPathOfExecutables(cmd)
-  
-  if (result && result.isExecutable) {
-    
-    console.log(`${cmd} is ${result.path} `);
-   } else {
+  const commandFile = await findCommandInPath(command);
+  if (commandFile) {
+    rl.write(`${command} is ${commandFile}\n`);
+  } else {
+    rl.write(`${command}: not found\n`);
+  }
+}
 
-    console.log(`${cmd}: not found`,);
-   }
+function pwd(rl: Interface) {
+  rl.write(`${process.cwd()}\n`);
+}
 
+function cd(rl: Interface, args: string) {
+  try {
+    process.chdir(args);
+  } catch (error) {
+    rl.write(`cd: ${args}: No such file or directory\n`);
+  }
+}
+
+async function executeCommand(rl: Interface, command: string, args: string): Promise<void> {
+  const fileCommand = await findCommandInPath(command);
+  if (!fileCommand) {
+    rl.write(`${command}: not found\n`);
+    return;
   }
 
-  async function getPathOfExecutables(cmd: string): Promise<{ isExecutable: boolean; path: string }> {
-
-    const path = process.env.PATH;
-    if(path) {
-      const paths = path.split(':');
-      for (let i = 0; i < paths.length; i++) {
-        const filePath = `${paths[i]}/${cmd}`
-        const hasFile = await isExecutable(filePath);
-
-        if (hasFile) {
-          return {
-            isExecutable: true,
-            path: filePath 
-          }
-        }
-
+  return new Promise((resolve, reject) => {
+    execFile(fileCommand.slice(fileCommand.lastIndexOf("/") + 1), args.split(" "), (error, stdout, stderr) => {
+      if (error) {
+        reject(error);
+      } else if (stderr) {
+        rl.write(`${stderr}\n`);
+        resolve();
+      } else {
+        rl.write(`${stdout}`);
+        resolve();
       }
-      return {
-        isExecutable: false,
-        path: ''
-      }
-    }
-  }
-
-  function verifyIfIsBuildinFunc(cmd: string) {
-    return KNOWN_CMDS[cmd];
-   }
-
-   function question(prompt: string): Promise<string> {
-    return new Promise((resolve) => {
-      rl.question(prompt, (answer) => {
-        resolve(answer);
-      });
     });
-   }
+  });
+}
 
-   async function isExecutable(pathFile: string): Promise<boolean> {
-    try {
-      await access(pathFile, constants.X_OK)
-      return true
-    } catch (err) {
-      return false
-    }
-   }
+function repl() {
+  rl.question("$ ", async answer => {
+    const command = answer.split(" ")[0];
+    const args = answer.slice(command.length + 1);
 
-   async function stepRun() {
-    while (true) {
-      const answer = await question("$ ");
-      const [command, ...input] = answer.split(' ');
-      const inputString = input.join(' ');
-
-      if (command === 'exit') {
-        rl.close();
-        return;
-      }
-
-      const ansFunction = KNOWN_CMDS[command];
-      if (!ansFunction) {
-        const { err, stderr, stdout } = await execPromise(command + ' ' + inputString);
-        if (err) {
-          console.log(`${command}: command not found`);
-      } else {
-          console.log(stdout.trimEnd());
-        }
-      } else {
-        await ansFunction(inputString);
+    if (command) {
+      switch(command) {
+        case BuiltIns.EXIT:
+          exit(rl);
+          return;
+        case BuiltIns.ECHO:
+          echo(rl, args);
+          break;
+        case BuiltIns.TYPE:
+          await type(rl, args);
+          break;
+        case BuiltIns.PWD:
+          pwd(rl);
+          break;
+        case BuiltIns.CD:
+          cd(rl, args);
+          break;
+          default:
+            await executeCommand(rl, command, args);
       }
     }
-  }
-    function execPromise(cmd: string): Promise<{ err: Error | null; stdout: string; stderr: string }> {
-      return new Promise((resolve) => {
-        exec(cmd, (err, stdout, stderr) => {
-          resolve({ err, stdout, stderr });
-        })
-      });
-    }
 
-    async function main() {
-      await stepRun();
-    }
+      repl();
+  });
+}
 
-    main();
+repl();
