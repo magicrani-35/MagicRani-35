@@ -92,7 +92,40 @@ function cd(rl: Interface, args: string) {
   }
 }
 
-async function executeCommand(rl: Interface, command: string, args: string): Promise<void> {
+function parseCommand(input: string): string[] {
+  const args: string[] = [];
+  let current = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < input.length; i++) {
+    const char = input[i];
+
+    if (char === "'") {
+      // we found a quote! toggle "inQuotes" state
+      inQuotes = !inQuotes;
+      // Note: we don't add the ' itself to 'current' because we want to strip it
+    } else if (char === " " && !inQuotes) {
+      // We hit a space AND we aren't inside quotes.
+      // This means the current argument is finished.
+      if(current.length > 0) {
+        args.push(current);
+        current = "";
+      }
+    } else {
+      // Just a normal character (or a space inside quotes)
+      current += char;
+    }
+  }
+
+  // Push the very last argument if there is one
+  if (current.length > 0) {
+    args.push(current);
+  }
+  return args;
+}
+
+// change 'args: string to 'args: string[]'
+async function executeCommand(rl: Interface, command: string, args: string[]): Promise<void> {
   const fileCommand = await findCommandInPath(command);
   if (!fileCommand) {
     rl.write(`${command}: not found\n`);
@@ -100,7 +133,8 @@ async function executeCommand(rl: Interface, command: string, args: string): Pro
   }
 
   return new Promise((resolve, reject) => {
-    execFile(fileCommand.slice(fileCommand.lastIndexOf("/") + 1), args.split(" "), (error, stdout, stderr) => {
+    // USE 'args' DIRECTLY here, no .split(" ")
+    execFile(fileCommand.slice(fileCommand.lastIndexOf("/") + 1), args, (error, stdout, stderr) => {
       if (error) {
         reject(error);
       } else if (stderr) {
@@ -116,8 +150,12 @@ async function executeCommand(rl: Interface, command: string, args: string): Pro
 
 function repl() {
   rl.question("$ ", async answer => {
-    const command = answer.split(" ")[0];
-    const args = answer.slice(command.length + 1);
+    const parsed = parseCommand(answer);
+    if  (parsed.length === 0) { repl(); return; }
+
+    const command = parsed[0];
+    const args = parsed.slice(1).join(" "); // For echo
+    const argsArray = parsed.slice(1); // For other commands
 
     if (command) {
       switch(command) {
@@ -137,7 +175,7 @@ function repl() {
           cd(rl, args);
           break;
           default:
-            await executeCommand(rl, command, args);
+            await executeCommand(rl, command, argsArray);
       }
     }
 
