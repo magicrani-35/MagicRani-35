@@ -77,8 +77,16 @@ function pwd(rl: Interface) {
 }
 
 function cd(rl: Interface, args: string) {
+  let targetPath = args;
+
+  // check if the user typed ~
+  if (args === "~") {
+    //Replace ~ with the actual HOME path from the environment
+    targetPath = process.env.HOME ?? "";
+  }
+
   try {
-    process.chdir(args);
+    process.chdir(targetPath);
   } catch (error) {
     rl.write(`cd: ${args}: No such file or directory\n`);
   }
