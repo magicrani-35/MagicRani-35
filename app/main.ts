@@ -95,18 +95,20 @@ function cd(rl: Interface, args: string) {
 function parseCommand(input: string): string[] {
   const args: string[] = [];
   let current = "";
-  let inQuotes = false;
+  let quoteChar:string | null = null; // Track if we are in ' or " or nothing
 
   for (let i = 0; i < input.length; i++) {
     const char = input[i];
 
-    if (char === "'") {
-      // we found a quote! toggle "inQuotes" state
-      inQuotes = !inQuotes;
-      // Note: we don't add the ' itself to 'current' because we want to strip it
-    } else if (char === " " && !inQuotes) {
-      // We hit a space AND we aren't inside quotes.
-      // This means the current argument is finished.
+    if ((char === "'" || char === '"') && (quoteChar === null || quoteChar === char)) {
+      // Logic: If we hit a quote AND (we aren't in a quote OR we hit the matching closer)
+      if (quoteChar === null) {
+        quoteChar = char; // Start quoting
+      } else {
+        quoteChar = null; // End quoting
+      }
+    } else if (char === " " && quoteChar === null) {
+      // Space only splits if we aren't inside ANY quote
       if(current.length > 0) {
         args.push(current);
         current = "";
