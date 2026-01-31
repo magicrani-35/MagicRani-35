@@ -96,10 +96,25 @@ function parseCommand(input: string): string[] {
   const args: string[] = [];
   let current = "";
   let quoteChar:string | null = null; // Track if we are in ' or " or nothing
+  let isEscaped = false; // NEW: the "memory for the backslash
 
   for (let i = 0; i < input.length; i++) {
     const char = input[i];
 
+    // 1. If we are currently esacped, just take the char and reset
+    if (isEscaped) {
+      current += char;
+      isEscaped = false;
+      continue;
+    }
+
+    // 2. If we see a backslash AND we aren't in quotes, start escaping
+    if (char === "\\" && quoteChar === null) {
+      isEscaped = true;
+      continue; // Skip adding the \ itself to the string
+    }
+
+    // 3. existing logic
     if ((char === "'" || char === '"') && (quoteChar === null || quoteChar === char)) {
       // Logic: If we hit a quote AND (we aren't in a quote OR we hit the matching closer)
       if (quoteChar === null) {
