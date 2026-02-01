@@ -2,6 +2,7 @@ import { createInterface, Interface } from "readline";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { execFile } from "node:child_process";
+import fsSync from "node:fs";
 
 enum BuiltIns {
   EXIT = "exit",
@@ -20,8 +21,16 @@ function exit(rl: Interface) {
   rl.close();
 }
 
-function echo(rl: Interface, content: string) {
-  rl.write(`${content}\n`);
+function echo(rl: Interface, content: string, redirectFile: string | null){
+  const output = `${content}\n`;
+
+  if (redirectFile) {
+    // Write the output to the file instead of the screen
+    fsSync.writeFileSync(redirectFile, output);
+  } else {
+    // Normal behavior
+    rl.write(output);
+  }
 }
 
 
@@ -58,22 +67,34 @@ async function findCommandInPath(command: string) {
   return null;
   }
 
-async function type(rl: Interface, command: string) {
+async function type(rl: Interface, command: string, redirectFile: string | null) {
+  let output = "";
   if (Object.values(BuiltIns).includes(command as BuiltIns)) {
-    rl.write(`${command} is a shell builtin\n`);
-    return;
+    output = `${command} is a shell builtin\n`;
+  } else {
+    const commandFile = await findCommandInPath(command);
+    if (commandFile) {
+      output = `${command} is ${commandFile}\n`;
+    } else {
+      output = `${command}: not found\n`;
+    }
   }
 
-  const commandFile = await findCommandInPath(command);
-  if (commandFile) {
-    rl.write(`${command} is ${commandFile}\n`);
+  // Handle Redirection for the actual "Type" output
+  if (redirectFile) {
+    fsSync.writeFileSync(redirectFile, output);
   } else {
-    rl.write(`${command}: not found\n`);
+    rl.write(output);
   }
 }
 
-function pwd(rl: Interface) {
-  rl.write(`${process.cwd()}\n`);
+function pwd(rl: Interface, redirectFile: string | null) {
+  const output = `${process.cwd()}\n`;
+  if (redirectFile) {
+    fsSync.writeFileSync(redirectFile, output);
+  } else {
+    rl.write(output);
+  }
 }
 
 function cd(rl: Interface, args: string) {
@@ -154,26 +175,29 @@ function parseCommand(input: string): string[] {
 }
 
 // change 'args: string to 'args: string[]'
-async function executeCommand(rl: Interface, command: string, args: string[]): Promise<void> {
+async function executeCommand(rl: Interface, command: string, args: string[], redirectFile: string | null): Promise<void> {
   const fileCommand = await findCommandInPath(command);
   if (!fileCommand) {
     rl.write(`${command}: not found\n`);
     return;
   }
 
-  return new Promise((resolve, reject) => {
-    // USE 'args' DIRECTLY here, no .split(" ")
+  return new Promise((resolve) => {
     execFile(fileCommand.slice(fileCommand.lastIndexOf("/") + 1), args, (error, stdout, stderr) => {
-      if (error) {
-        reject(error);
-      } else if (stderr) {
-        rl.write(`${stderr}\n`);
-        resolve();
-      } else {
-        rl.write(`${stdout}`);
-        resolve();
-      }
-    });
+      // Even if there's an error, we don't reject. We just print the messages.
+          if (stderr) {
+            rl.write(`${stderr}`); // Removed the extra \n because stderr usually has one
+          }
+
+            if (stdout) {
+              if (redirectFile) {
+                fsSync.writeFileSync(redirectFile, stdout);
+              } else {
+                rl.write(stdout);
+              }
+            }
+            resolve(); // Always resolve so the shell can continue to the next prompt
+        });
   });
 }
 
@@ -182,6 +206,24 @@ function repl() {
     const parsed = parseCommand(answer);
     if  (parsed.length === 0) { repl(); return; }
 
+    // ---  New LOGIC TO FIND REDIRECTION ---
+    let redirectFile: string | null = null;
+
+    // Look for either ">" or "1>"
+    let redirectionIndex = parsed.indexOf(">");
+    if (redirectionIndex === -1) {
+      redirectionIndex = parsed.indexOf("1>");
+    }
+
+    if (redirectionIndex !== -1) {
+      // The file name is the item immediately AFTER the ">"
+      redirectFile = parsed[redirectionIndex + 1];
+
+      // Remove the ">" and the "fileName" from the arguments list
+      // so the command doesn't try to use them as text
+      parsed.splice(redirectionIndex, 2);
+    }
+    // ------------------------------------
     const command = parsed[0];
     const args = parsed.slice(1).join(" "); // For echo
     const argsArray = parsed.slice(1); // For other commands
@@ -192,19 +234,20 @@ function repl() {
           exit(rl);
           return;
         case BuiltIns.ECHO:
-          echo(rl, args);
+          // Adding redirectFile here
+          echo(rl, args, redirectFile);
           break;
         case BuiltIns.TYPE:
-          await type(rl, args);
+          await type(rl, args, redirectFile);
           break;
         case BuiltIns.PWD:
-          pwd(rl);
+          pwd(rl, redirectFile);
           break;
         case BuiltIns.CD:
           cd(rl, args);
           break;
           default:
-            await executeCommand(rl, command, argsArray);
+            await executeCommand(rl, command, argsArray, redirectFile);
       }
     }
 
