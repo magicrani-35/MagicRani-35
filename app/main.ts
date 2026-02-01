@@ -108,11 +108,23 @@ function parseCommand(input: string): string[] {
       continue;
     }
 
-    // 2. If we see a backslash AND we aren't in quotes, start escaping
-    if (char === "\\" && quoteChar === null) {
-      isEscaped = true;
-      continue; // Skip adding the \ itself to the string
+    // -- UPDATED BACKSLASH LOGIC ---
+    if (char === "\\") {
+      if (quoteChar === null) {
+        //Rule: Outside quotes, always escape the next char
+        isEscaped = true;
+        continue;
+      } else if (quoteChar === '"') {
+        // Rule: Inside double quotes, only escape if the NEXT char is special
+        const nextChar = input[i + 1];
+        if (nextChar === "\\" || nextChar === '"' || nextChar === "$") {
+          isEscaped = true;
+          continue; // Consume the backslash
+        }
+        // If not special, it falls through and adds the "\" as a normal char
+      }
     }
+    // ------------------------------------
 
     // 3. existing logic
     if ((char === "'" || char === '"') && (quoteChar === null || quoteChar === char)) {
