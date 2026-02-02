@@ -21,9 +21,12 @@ function exit(rl: Interface) {
   rl.close();
 }
 
-function echo(rl: Interface, content: string, redirectFile: string | null){
+function echo(rl: Interface, content: string, redirectFile: string | null, redirectErrorFile: string){
+  // If the user requested stderr redirection, we must create the file (even if empty)
+  if (redirectErrorFile) {
+    fsSync.writeFileSync(redirectErrorFile, "");
+  }
   const output = `${content}\n`;
-
   if (redirectFile) {
     // Write the output to the file instead of the screen
     fsSync.writeFileSync(redirectFile, output);
@@ -175,20 +178,33 @@ function parseCommand(input: string): string[] {
 }
 
 // change 'args: string to 'args: string[]'
-async function executeCommand(rl: Interface, command: string, args: string[], redirectFile: string | null): Promise<void> {
+async function executeCommand(rl: Interface, command: string, args: string[], redirectFile: string | null, redirectErrorFile: string | null): Promise<void> {
   const fileCommand = await findCommandInPath(command);
   if (!fileCommand) {
+    // Note: This error is from our shell, not the program.
+    // Usually we still print this to the screen.
     rl.write(`${command}: not found\n`);
     return;
   }
 
   return new Promise((resolve) => {
+    // --- ADDED This to Ensure Files are created immediately ---
+    if (redirectFile) fsSync.writeFileSync(redirectFile, "");
+    if (redirectErrorFile) fsSync.writeFileSync(redirectErrorFile, "");
     execFile(fileCommand.slice(fileCommand.lastIndexOf("/") + 1), args, (error, stdout, stderr) => {
-      // Even if there's an error, we don't reject. We just print the messages.
-          if (stderr) {
-            rl.write(`${stderr}`); // Removed the extra \n because stderr usually has one
-          }
 
+      // 1. Handle errors (stream 2)
+
+      if (stderr) {
+           if (redirectErrorFile) {
+              // If we are redirecting errors, write to the file
+              fsSync.writeFileSync(redirectErrorFile, stderr); // Overwrite the empty file with actual error
+           } else {
+             // Otherwise, print to terminal
+              rl.write(stderr);
+           }
+      }
+          // 2. Handle Normal Output (stream 1)
             if (stdout) {
               if (redirectFile) {
                 fsSync.writeFileSync(redirectFile, stdout);
@@ -208,6 +224,22 @@ function repl() {
 
     // ---  New LOGIC TO FIND REDIRECTION ---
     let redirectFile: string | null = null;
+    let redirectErrorFile: string | null = null; // NEW: for stream 2
+
+    // 1. Check for stdout (> or 1>)
+    let outIndex = parsed.indexOf(">");
+    if (outIndex === -1) outIndex = parsed.indexOf("1>");
+    if (outIndex !== -1) {
+      redirectFile = parsed[outIndex + 1];
+      parsed.splice(outIndex, 2);
+    }
+
+    // 2. Check for stderr (2>)
+    const errIndex = parsed.indexOf("2>");
+    if (errIndex !== -1) {
+      redirectErrorFile = parsed[errIndex + 1];
+      parsed.splice(errIndex, 2);
+    }
 
     // Look for either ">" or "1>"
     let redirectionIndex = parsed.indexOf(">");
@@ -235,7 +267,7 @@ function repl() {
           return;
         case BuiltIns.ECHO:
           // Adding redirectFile here
-          echo(rl, args, redirectFile);
+          echo(rl, args, redirectFile, redirectErrorFile); // Pass both!
           break;
         case BuiltIns.TYPE:
           await type(rl, args, redirectFile);
@@ -247,7 +279,7 @@ function repl() {
           cd(rl, args);
           break;
           default:
-            await executeCommand(rl, command, argsArray, redirectFile);
+            await executeCommand(rl, command, argsArray, redirectFile, redirectErrorFile);
       }
     }
 
