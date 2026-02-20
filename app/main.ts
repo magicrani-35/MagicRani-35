@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import fsSync from "node:fs";
+import isRegExp from "type/ts-types/reg-exp/is";
 
 enum BuiltIns {
   EXIT = "exit",
@@ -187,7 +188,7 @@ function parseCommand(input: string): string[] {
 }
 
 // change 'args: string to 'args: string[]'
-async function executeCommand(rl: Interface, command: string, args: string[], redirectFile: string | null, redirectErrorFile: string | null, isAppend : Boolean): Promise<void> {
+async function executeCommand(rl: Interface, command: string, args: string[], redirectFile: string | null, redirectErrorFile: string | null, isAppend : Boolean, isErrorAppend: boolean): Promise<void> {
   const fileCommand = await findCommandInPath(command);
   if (!fileCommand) {
     // Note: This error is from our shell, not the program.
@@ -199,11 +200,21 @@ async function executeCommand(rl: Interface, command: string, args: string[], re
   return new Promise((resolve) => {
     // --- ADDED This to Ensure Files are created immediately ---
     // update: only clear(initialize) if we are not in append mode.
-    if (redirectFile && !isAppend) {
-      fsSync.writeFileSync(redirectFile, "");
+    if (redirectFile) {
+      if (!isAppend || !fsSync.existsSync(redirectFile)) {
+        if (!isAppend) {
+          fsSync.writeFileSync(redirectFile, "");
+        } else if (!fsSync.existsSync(redirectFile)) {
+          fsSync.writeFileSync(redirectFile, "");
+        }
+      }
     }
     if (redirectErrorFile) {
-      fsSync.writeFileSync(redirectErrorFile, "");
+      if (!isErrorAppend) {
+        fsSync.writeFileSync(redirectErrorFile, "");
+      } else if (!fsSync.existsSync(redirectErrorFile)) {
+        fsSync.writeFileSync(redirectErrorFile, "");
+      }
     }
     execFile(fileCommand.slice(fileCommand.lastIndexOf("/") + 1), args, (error, stdout, stderr) => {
 
@@ -211,8 +222,12 @@ async function executeCommand(rl: Interface, command: string, args: string[], re
 
       if (stderr) {
            if (redirectErrorFile) {
-              // If we are redirecting errors, write to the file
-              fsSync.writeFileSync(redirectErrorFile, stderr); // Overwrite the empty file with actual error
+             if (isErrorAppend) {
+               fsSync.appendFileSync(redirectErrorFile, stderr);
+             } else {
+               // If we are redirecting errors, write to the file
+               fsSync.writeFileSync(redirectErrorFile, stderr); // Overwrite the empty file with actual error
+             }
            } else {
              // Otherwise, print to terminal
               rl.write(stderr);
@@ -244,6 +259,7 @@ function repl() {
     let redirectFile: string | null = null;
     let redirectErrorFile: string | null = null; // NEW: for stream 2
     let isAppend: boolean = false; //NEW: track if we should append
+    let isErrorAppend: boolean = false; // NEW: track if we should append to error stream
 
     // 1. Check for APPEND stdout (>> or 1>>)
     let appendIndex = parsed.indexOf(">>");
@@ -263,12 +279,19 @@ function repl() {
       }
     }
 
-    // 2. Check for stderr (2>)
+    // 2. Check for stderr (2> or 2>>)
     // (Note: usually there is also a '2>>' but we can add that later if needed!)
-    const errIndex = parsed.indexOf("2>");
+    let errIndex = parsed.indexOf("2>>");
     if (errIndex !== -1) {
       redirectErrorFile = parsed[errIndex + 1];
+      isErrorAppend = true;
       parsed.splice(errIndex, 2);
+    } else {
+      errIndex = parsed.indexOf("2>");
+      if (errIndex !== -1) {
+        redirectErrorFile = parsed[errIndex + 1];
+        parsed.splice(errIndex, 2);
+      }
     }
 
     // Look for either ">" or "1>"
@@ -309,7 +332,7 @@ function repl() {
           cd(rl, args);
           break;
           default:
-            await executeCommand(rl, command, argsArray, redirectFile, redirectErrorFile, isAppend);
+            await executeCommand(rl, command, argsArray, redirectFile, redirectErrorFile, isAppend, isErrorAppend);
       }
     }
 
