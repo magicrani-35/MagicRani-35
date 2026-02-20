@@ -37,6 +37,22 @@ function getExecutablesInPath(): string[] {
   return Array.from(new Set(executables));
 }
 
+function getLongestCommonPrefix(strs: string[]): string {
+  if (strs.length === 0) return "";
+
+  // start by assuming the first string is the prefix
+  let prefix = strs[0];
+
+  for (let i = 1; i < strs.length; i++) {
+    // Keep shortening the prefix until it matches the start of the next string
+    while (strs[i].indexOf(prefix) !== 0) {
+      prefix = prefix.substring(0, prefix.length - 1);
+      if (prefix === "") return "";
+    }
+  }
+  return prefix;
+}
+
 
 const rl = createInterface({
   input: process.stdin,
@@ -63,11 +79,21 @@ const rl = createInterface({
     }
 
     if (hits.length > 1) {
+      const lcp = getLongestCommonPrefix(hits);
+
+      // Case A: we found common characters that the user hasn't typed yet
+      if (lcp.length > line.length) {
+        tabCount = 0;
+        return [[lcp], line];
+      }
+
+      // Case B: We are already at the maxium common prefix
+    else {
       if (line !== lastTabLine) {
         tabCount = 0;
         lastTabLine = line;
       }
-
+    }
       tabCount++;
 
       if (tabCount === 1) {
