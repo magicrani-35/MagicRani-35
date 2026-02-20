@@ -77,7 +77,6 @@ const rl = createInterface({
 
         rl.setPrompt("$ ");
         rl.prompt();
-        rl.write(line);
 
         tabCount = 0;
       }
