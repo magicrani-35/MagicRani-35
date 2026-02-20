@@ -23,6 +23,11 @@ const rl = createInterface({
     // 2. filter our builtins list to find ones that start with that line
     const hits = builtins.filter((c) => c.startsWith(line));
 
+    //new: if nothing matches, ring the bell!
+    if (hits.length === 0) {
+      process.stdout.write('\x07');
+    }
+
     //3. return the result in the format readline expects:
     // [ [matches], original_line]
     return [hits, line];
