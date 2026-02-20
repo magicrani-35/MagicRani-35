@@ -31,20 +31,18 @@ function echo(rl: Interface, content: string, redirectFile: string | null, redir
   }
   // If the user requested stderr redirection, we must create the file (even if empty)
   if (redirectErrorFile) {
-    // Standard rule: even if appending stdout, stderr is usually initialized
-    if (!fsSync.existsSync(redirectErrorFile))fsSync.writeFileSync(redirectErrorFile, "");
-  }
+    // Create error file if requested
+    if (redirectErrorFile && !fsSync.existsSync(redirectErrorFile)) {
+      fsSync.writeFileSync(redirectErrorFile, "");
+    }
 
   const output = `${content}\n`;
+
   if (redirectFile) {
     if (isAppend) {
-    fsSync.writeFileSync(redirectFile, output); // Use append!
+    fsSync.appendFileSync(redirectFile, output) // Use append!
   } else {
       fsSync.writeFileSync(redirectFile, output); // Use overwrite!
-    }
-    // Normal behavior
-    rl.write(output);
-  }
 }
 
 
