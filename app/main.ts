@@ -13,7 +13,7 @@ enum BuiltIns {
   CD = "cd"
 }
 
-const builtins = Object.values(BuiltIns).map(cmd => `${cmd}`);
+const builtins = Object.values(BuiltIns).map(cmd => `${cmd} `);
 
 const rl = createInterface({
   input: process.stdin,
