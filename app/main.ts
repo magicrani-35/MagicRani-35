@@ -1,7 +1,7 @@
 import { createInterface, Interface } from "readline";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import fsSync from "node:fs";
 import isRegExp from "type/ts-types/reg-exp/is";
 
@@ -358,9 +358,55 @@ async function executeCommand(rl: Interface, command: string, args: string[], re
   });
 }
 
+async function executePipeline(rl: Interface, firstCommandArgs: string[], secondCommandArgs: string[]) {
+  const file1 = await findCommandInPath(firstCommandArgs[0]);
+  const file2 = await findCommandInPath(secondCommandArgs[0]);
+
+  if (!file1 || !file2) {
+    rl.write(`Command not found in pipeline\n`);
+    return;
+  }
+
+  // 2. start (spawn) both processes
+  const p1 = spawn(file1, firstCommandArgs.slice(1));
+  const p2 = spawn(file2, secondCommandArgs.slice(1));
+
+  // 3. The Magic: Connect the stdout of P1 to stdin of P2
+  p1.stdout.pipe(p2.stdin);
+
+  // 4. Send the final output of p2 to the shell
+  p2.stdout.on('data', (data) => {
+      rl.write(data.toString());
+  });
+
+  // Handle any errors
+  p1.stderr.on('data', (data) => rl.write(data.ToString()));
+  p2.stderr.on('data', (data) => rl.write(data.ToString()));
+
+  // 5. wait for both to finish
+  return new Promise<void>((resolve) => {
+    p2.on('close', () => {
+      resolve();
+    });
+  });
+}
+
 function repl() {
   rl.question("$ ", async answer => {
     const parsed = parseCommand(answer);
+    const pipeIndex = parsed.indexOf("|");
+
+    if (pipeIndex !== -1) {
+      // split into two parts
+      const firstCommandArgs = parsed.slice(0, pipeIndex);
+      const secondCommandArgs = parsed.slice(pipeIndex + 1);
+
+      // Call our new pipline function (we will build this in step 3)
+      await executePipeline(rl, firstCommandArgs, secondCommandArgs);
+
+      repl();
+      return;
+    }
     if  (parsed.length === 0) { repl(); return; }
 
     // --- clean REDIRECTION LOGIC ---
