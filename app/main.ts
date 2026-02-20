@@ -13,9 +13,20 @@ enum BuiltIns {
   CD = "cd"
 }
 
+const builtins = Object.values(BuiltIns).map(cmd => `${cmd}`);
+
 const rl = createInterface({
   input: process.stdin,
   output: process.stdout,
+  completer: (line: string) => {
+    // 1. look at what the user typed so far
+    // 2. filter our builtins list to find ones that start with that line
+    const hits = builtins.filter((c) => c.startsWith(line));
+
+    //3. return the result in the format readline expects:
+    // [ [matches], original_line]
+    return [hits.length ? hits : [], line];
+  }
 });
 
 function exit(rl: Interface) {
