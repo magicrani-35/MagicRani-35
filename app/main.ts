@@ -30,7 +30,6 @@ function echo(rl: Interface, content: string, redirectFile: string | null, redir
     }
   }
   // If the user requested stderr redirection, we must create the file (even if empty)
-  if (redirectErrorFile) {
     // Create error file if requested
     if (redirectErrorFile && !fsSync.existsSync(redirectErrorFile)) {
       fsSync.writeFileSync(redirectErrorFile, "");
