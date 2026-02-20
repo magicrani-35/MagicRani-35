@@ -21,16 +21,27 @@ function exit(rl: Interface) {
   rl.close();
 }
 
-function echo(rl: Interface, content: string, redirectFile: string | null, redirectErrorFile: string){
+function echo(rl: Interface, content: string, redirectFile: string | null, redirectErrorFile: string | null, isAppend: Boolean){
+  if (redirectFile) {
+    if (isAppend) {
+      fsSync.appendFileSync(redirectFile, content);
+    } else {
+      fsSync.writeFileSync(redirectFile, content);
+    }
+  }
   // If the user requested stderr redirection, we must create the file (even if empty)
   if (redirectErrorFile) {
-    fsSync.writeFileSync(redirectErrorFile, "");
+    // Standard rule: even if appending stdout, stderr is usually initialized
+    if (!fsSync.existsSync(redirectErrorFile))fsSync.writeFileSync(redirectErrorFile, "");
   }
+
   const output = `${content}\n`;
   if (redirectFile) {
-    // Write the output to the file instead of the screen
-    fsSync.writeFileSync(redirectFile, output);
+    if (isAppend) {
+    fsSync.writeFileSync(redirectFile, output); // Use append!
   } else {
+      fsSync.writeFileSync(redirectFile, output); // Use overwrite!
+    }
     // Normal behavior
     rl.write(output);
   }
@@ -70,7 +81,7 @@ async function findCommandInPath(command: string) {
   return null;
   }
 
-async function type(rl: Interface, command: string, redirectFile: string | null) {
+async function type(rl: Interface, command: string, redirectFile: string | null, isAppend: Boolean) {
   let output = "";
   if (Object.values(BuiltIns).includes(command as BuiltIns)) {
     output = `${command} is a shell builtin\n`;
@@ -91,7 +102,7 @@ async function type(rl: Interface, command: string, redirectFile: string | null)
   }
 }
 
-function pwd(rl: Interface, redirectFile: string | null) {
+function pwd(rl: Interface, redirectFile: string | null, isAppend: Boolean) {
   const output = `${process.cwd()}\n`;
   if (redirectFile) {
     fsSync.writeFileSync(redirectFile, output);
@@ -178,7 +189,7 @@ function parseCommand(input: string): string[] {
 }
 
 // change 'args: string to 'args: string[]'
-async function executeCommand(rl: Interface, command: string, args: string[], redirectFile: string | null, redirectErrorFile: string | null): Promise<void> {
+async function executeCommand(rl: Interface, command: string, args: string[], redirectFile: string | null, redirectErrorFile: string | null, isAppend : Boolean): Promise<void> {
   const fileCommand = await findCommandInPath(command);
   if (!fileCommand) {
     // Note: This error is from our shell, not the program.
@@ -207,7 +218,11 @@ async function executeCommand(rl: Interface, command: string, args: string[], re
           // 2. Handle Normal Output (stream 1)
             if (stdout) {
               if (redirectFile) {
-                fsSync.writeFileSync(redirectFile, stdout);
+                if (isAppend) {
+                  fsSync.appendFileSync(redirectFile, stdout);
+                } else {
+                  fsSync.writeFileSync(redirectFile, stdout);
+                }
               } else {
                 rl.write(stdout);
               }
@@ -225,16 +240,28 @@ function repl() {
     // ---  New LOGIC TO FIND REDIRECTION ---
     let redirectFile: string | null = null;
     let redirectErrorFile: string | null = null; // NEW: for stream 2
+    let isAppend: boolean = false; //NEW: track if we should append
 
-    // 1. Check for stdout (> or 1>)
-    let outIndex = parsed.indexOf(">");
-    if (outIndex === -1) outIndex = parsed.indexOf("1>");
-    if (outIndex !== -1) {
-      redirectFile = parsed[outIndex + 1];
-      parsed.splice(outIndex, 2);
+    // 1. Check for APPEND stdout (>> or 1>>)
+    let appendIndex = parsed.indexOf(">>");
+    if (appendIndex === -1) appendIndex = parsed.indexOf("1>>");
+
+    if (appendIndex !== -1) {
+      redirectFile = parsed[appendIndex + 1];
+      isAppend = true; // Set the flag!
+      parsed.splice(appendIndex, 2);
+    } else {
+      // If NOT appending, check for normal stdout (> or 1>)
+      let outIndex = parsed.indexOf(">");
+      if (outIndex === -1) outIndex = parsed.indexOf("1>");
+      if (outIndex !== -1) {
+        redirectFile = parsed[outIndex + 1];
+        parsed.splice(outIndex, 2);
+      }
     }
 
     // 2. Check for stderr (2>)
+    // (Note: usually there is also a '2>>' but we can add that later if needed!)
     const errIndex = parsed.indexOf("2>");
     if (errIndex !== -1) {
       redirectErrorFile = parsed[errIndex + 1];
@@ -267,19 +294,19 @@ function repl() {
           return;
         case BuiltIns.ECHO:
           // Adding redirectFile here
-          echo(rl, args, redirectFile, redirectErrorFile); // Pass both!
+          echo(rl, args, redirectFile, redirectErrorFile, isAppend); // Pass both!
           break;
         case BuiltIns.TYPE:
-          await type(rl, args, redirectFile);
+          await type(rl, args, redirectFile, isAppend);
           break;
         case BuiltIns.PWD:
-          pwd(rl, redirectFile);
+          pwd(rl, redirectFile, isAppend);
           break;
         case BuiltIns.CD:
           cd(rl, args);
           break;
           default:
-            await executeCommand(rl, command, argsArray, redirectFile, redirectErrorFile);
+            await executeCommand(rl, command, argsArray, redirectFile, redirectErrorFile, isAppend);
       }
     }
 
