@@ -2,6 +2,7 @@ import { createInterface, Interface } from "readline";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { execFile, spawn } from "node:child_process";
+import { PassThrough } from "node:stream";
 import fsSync from "node:fs";
 import isRegExp from "type/ts-types/reg-exp/is";
 
@@ -120,7 +121,7 @@ function exit(rl: Interface) {
   rl.close();
 }
 
-function echo(rl: Interface, content: string, redirectFile: string | null, redirectErrorFile: string | null, isAppend: boolean, isErrorAppend: boolean) {
+function echo(rl: Interface, content: string, redirectFile: string | null, redirectErrorFile: string | null, isAppend: boolean, isErrorAppend: boolean, stream?: any)  {
   // 1. If an error file is requested, ensure it exists
   if (redirectErrorFile) {
     if (!isErrorAppend) {
@@ -132,6 +133,12 @@ function echo(rl: Interface, content: string, redirectFile: string | null, redir
 
   // 2. Prepare the final output with a newline
   const output = `${content}\n`;
+
+  if (stream) {
+    stream.write(output);
+    stream.end();
+    return;
+  }
 
   // 3. THE "EITHER/OR" LOGIC
   if (redirectFile) {
@@ -359,36 +366,37 @@ async function executeCommand(rl: Interface, command: string, args: string[], re
 }
 
 async function executePipeline(rl: Interface, firstCommandArgs: string[], secondCommandArgs: string[]) {
-  const file1 = await findCommandInPath(firstCommandArgs[0]);
-  const file2 = await findCommandInPath(secondCommandArgs[0]);
 
-  if (!file1 || !file2) {
-    rl.write(`Command not found in pipeline\n`);
-    return;
+
+  const bridge = new PassThrough();
+
+  // handle command 1 ( IS it built-in?)
+  if (Object.values(BuiltIns).includes(firstCommandArgs[0] as BuiltIns)) {
+    // If it's a built-in, run it and tell it to write to our 'bridge'
+    if (firstCommandArgs[0] === BuiltIns.ECHO) {
+      echo(rl, firstCommandArgs.slice(1).join(" "), null, null, false, false, bridge);
+    }
+    // (You can add pwd/type here later if needed.
+  } else {
+    // If it's external, spawn it and pipe its stdout to our bridge
+    const file1 = await findCommandInPath(firstCommandArgs[0]);
+    if (file1) {
+      const p1 = spawn(file1, firstCommandArgs.slice(1));
+      p1.stdout.pipe(bridge);
+    }
   }
 
-  // 2. start (spawn) both processes
-  const p1 = spawn(file1, firstCommandArgs.slice(1));
-  const p2 = spawn(file2, secondCommandArgs.slice(1));
+  // Handle command 2 (connect the bridge to its mouth)
+  const file2 = await findCommandInPath(secondCommandArgs[0]);
+  if (file2) {
+    const p2 = spawn(file2, secondCommandArgs.slice(1));
+    bridge.pipe(p2.stdin);
 
-  // 3. The Magic: Connect the stdout of P1 to stdin of P2
-  p1.stdout.pipe(p2.stdin);
+    p2.stdout.on('data', (data) => rl.write(data.toString()));
+    p2.stderr.on('data', (data) => rl.write(data.toString()));
 
-  // 4. Send the final output of p2 to the shell
-  p2.stdout.on('data', (data) => {
-      rl.write(data.toString());
-  });
-
-  // Handle any errors
-  p1.stderr.on('data', (data) => rl.write(data.ToString()));
-  p2.stderr.on('data', (data) => rl.write(data.ToString()));
-
-  // 5. wait for both to finish
-  return new Promise<void>((resolve) => {
-    p2.on('close', () => {
-      resolve();
-    });
-  });
+    return new Promise<void>((resolve) => p2.on('close', resolve));
+  }
 }
 
 function repl() {
