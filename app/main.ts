@@ -25,7 +25,7 @@ const rl = createInterface({
 
     //3. return the result in the format readline expects:
     // [ [matches], original_line]
-    return [hits.length ? hits : [], line];
+    return [hits, line];
   }
 });
 
