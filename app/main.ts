@@ -15,13 +15,36 @@ enum BuiltIns {
 
 const builtins = Object.values(BuiltIns).map(cmd => `${cmd} `);
 
+function getExecutablesInPath(): string[] {
+  const pathEnv = process.env.PATH || "";
+  const directories = pathEnv.split(path.delimiter);
+  const executables: string[] = [];
+
+  for (const dir of directories) {
+    try {
+      // Use the 'Sync' version because completer doesn't support await
+      const files = fsSync.readdirSync(dir);
+      executables.push(...files);
+    } catch (e) {
+      // Skip folders we can't read
+    }
+  }
+
+  //remove duplicates and return
+  return Array.from(new Set(executables));
+}
+
+
 const rl = createInterface({
   input: process.stdin,
   output: process.stdout,
   completer: (line: string) => {
     // 1. look at what the user typed so far
     // 2. filter our builtins list to find ones that start with that line
-    const hits = builtins.filter((c) => c.startsWith(line));
+    const externalPrograms = getExecutablesInPath().map(cmd => `${cmd} `);
+    const allOptions = [...builtins, ...externalPrograms];
+
+    const hits = allOptions.filter((c) => c.startsWith(line));
 
     //new: if nothing matches, ring the bell!
     if (hits.length === 0) {
@@ -31,7 +54,7 @@ const rl = createInterface({
     //3. return the result in the format readline expects:
     // [ [matches], original_line]
     return [hits, line];
-  }
+  },
 });
 
 function exit(rl: Interface) {
