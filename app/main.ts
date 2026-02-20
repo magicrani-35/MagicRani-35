@@ -13,6 +13,9 @@ enum BuiltIns {
   CD = "cd"
 }
 
+let tabCount = 0;
+let lastTabLine = "";
+
 const builtins = Object.values(BuiltIns).map(cmd => `${cmd} `);
 
 function getExecutablesInPath(): string[] {
@@ -41,19 +44,50 @@ const rl = createInterface({
   completer: (line: string) => {
     // 1. look at what the user typed so far
     // 2. filter our builtins list to find ones that start with that line
-    const externalPrograms = getExecutablesInPath().map(cmd => `${cmd} `);
-    const allOptions = [...builtins, ...externalPrograms];
+    const externalPrograms = getExecutablesInPath();
+    const builtinNames = Object.values(BuiltIns) as string[];
+    const allOptionNames = Array.from(new Set([...builtinNames, ...externalPrograms])).sort();
 
-    const hits = allOptions.filter((c) => c.startsWith(line));
+    const hits = allOptionNames.filter((c) => c.startsWith(line));
 
     //new: if nothing matches, ring the bell!
     if (hits.length === 0) {
       process.stdout.write('\x07');
+      tabCount = 0; //Reset Count
+      return [[], line];
+    }
+
+    if (hits.length === 1) {
+      tabCount = 0;
+      return [[`${hits[0]} `], line];
+    }
+
+    if (hits.length > 1) {
+      if (line !== lastTabLine) {
+        tabCount = 0;
+        lastTabLine = line;
+      }
+
+      tabCount++;
+
+      if (tabCount === 1) {
+        process.stdout.write('\x07');
+      } else if (tabCount >= 2) {
+        process.stdout.write("\n" + hits.join("  ") + "\n");
+
+        rl.setPrompt("$ ");
+        rl.prompt();
+        rl.write(line);
+
+        tabCount = 0;
+      }
+
+      return[[], line];
     }
 
     //3. return the result in the format readline expects:
     // [ [matches], original_line]
-    return [hits, line];
+    return [[], line];
   },
 });
 
@@ -61,10 +95,12 @@ function exit(rl: Interface) {
   rl.close();
 }
 
-function echo(rl: Interface, content: string, redirectFile: string | null, redirectErrorFile: string | null, isAppend: Boolean){
+function echo(rl: Interface, content: string, redirectFile: string | null, redirectErrorFile: string | null, isAppend: Boolean, isErrorAppend: boolean){
  // if an error file is requested, ensure it exists
   if (redirectErrorFile) {
-    if (!fsSync.existsSync(redirectErrorFile)) {
+    if (!isErrorAppend) {
+      fsSync.writeFileSync(redirectErrorFile, "");
+    } else if (!fsSync.existsSync(redirectErrorFile)) {
       fsSync.writeFileSync(redirectErrorFile, "");
     }
   }
@@ -333,20 +369,6 @@ function repl() {
       }
     }
 
-    // Look for either ">" or "1>"
-    let redirectionIndex = parsed.indexOf(">");
-    if (redirectionIndex === -1) {
-      redirectionIndex = parsed.indexOf("1>");
-    }
-
-    if (redirectionIndex !== -1) {
-      // The file name is the item immediately AFTER the ">"
-      redirectFile = parsed[redirectionIndex + 1];
-
-      // Remove the ">" and the "fileName" from the arguments list
-      // so the command doesn't try to use them as text
-      parsed.splice(redirectionIndex, 2);
-    }
     // ------------------------------------
     const command = parsed[0];
     const args = parsed.slice(1).join(" "); // For echo
@@ -359,7 +381,7 @@ function repl() {
           return;
         case BuiltIns.ECHO:
           // Adding redirectFile here
-          echo(rl, args, redirectFile, redirectErrorFile, isAppend); // Pass both!
+          echo(rl, args, redirectFile, redirectErrorFile, isAppend, isErrorAppend); // Pass both!
           break;
         case BuiltIns.TYPE:
           await type(rl, args, redirectFile, isAppend);
