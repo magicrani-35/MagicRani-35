@@ -22,30 +22,26 @@ function exit(rl: Interface) {
 }
 
 function echo(rl: Interface, content: string, redirectFile: string | null, redirectErrorFile: string | null, isAppend: Boolean){
-  if (redirectFile) {
-    if (isAppend) {
-      fsSync.appendFileSync(redirectFile, content);
-    } else {
-      fsSync.writeFileSync(redirectFile, content);
+ // if an error file is requested, ensure it exists
+  if (redirectErrorFile) {
+    if (!fsSync.existsSync(redirectErrorFile)) {
+      fsSync.writeFileSync(redirectErrorFile, "");
     }
   }
-  // If the user requested stderr redirection, we must create the file (even if empty)
-    // Create error file if requested
-    if (redirectErrorFile) {
-      if (!fsSync.existsSync(redirectErrorFile)) {
-        fsSync.writeFileSync(redirectErrorFile, "");
-      }
-    }
 
+  // prepare the final output wit a newline
   const output = `${content}\n`;
 
+  // The either/OR logic
   if (redirectFile) {
+    //if redirecting, Ohly write to the file
     if (isAppend) {
-      fsSync.appendFileSync(redirectFile, output) // Use append!
+      fsSync.appendFileSync(redirectFile, output);
     } else {
-      fsSync.writeFileSync(redirectFile, output); // Use overwrite!
+      fsSync.writeFileSync(redirectFile, output);
     }
   } else {
+    // If Not redirecting, ONlY write to the terminal
     rl.write(output);
   }
 }
