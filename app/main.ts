@@ -198,8 +198,13 @@ async function executeCommand(rl: Interface, command: string, args: string[], re
 
   return new Promise((resolve) => {
     // --- ADDED This to Ensure Files are created immediately ---
-    if (redirectFile) fsSync.writeFileSync(redirectFile, "");
-    if (redirectErrorFile) fsSync.writeFileSync(redirectErrorFile, "");
+    // update: only clear(initialize) if we are not in append mode.
+    if (redirectFile && !isAppend) {
+      fsSync.writeFileSync(redirectFile, "");
+    }
+    if (redirectErrorFile) {
+      fsSync.writeFileSync(redirectErrorFile, "");
+    }
     execFile(fileCommand.slice(fileCommand.lastIndexOf("/") + 1), args, (error, stdout, stderr) => {
 
       // 1. Handle errors (stream 2)
