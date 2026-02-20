@@ -31,19 +31,24 @@ function echo(rl: Interface, content: string, redirectFile: string | null, redir
   }
   // If the user requested stderr redirection, we must create the file (even if empty)
     // Create error file if requested
-    if (redirectErrorFile && !fsSync.existsSync(redirectErrorFile)) {
-      fsSync.writeFileSync(redirectErrorFile, "");
+    if (redirectErrorFile) {
+      if (!fsSync.existsSync(redirectErrorFile)) {
+        fsSync.writeFileSync(redirectErrorFile, "");
+      }
     }
 
   const output = `${content}\n`;
 
   if (redirectFile) {
     if (isAppend) {
-    fsSync.appendFileSync(redirectFile, output) // Use append!
-  } else {
+      fsSync.appendFileSync(redirectFile, output) // Use append!
+    } else {
       fsSync.writeFileSync(redirectFile, output); // Use overwrite!
+    }
+  } else {
+    rl.write(output);
+  }
 }
-
 
 async function findCommandInPath(command: string) {
   const directories = process.env.PATH?.split(path.delimiter);
