@@ -532,15 +532,13 @@ function repl() {
       // FORCE sync with readline's internal history using the terminal prompt trick
       const internalRl = rl as any;
       if (internalRl.history) {
-        // If the top history item is just arguments, remove it
-        if (internalRl.history[0] === args) {
-          internalRl.history.shift();
-        }
-        
-        // Ensure the answer is added to history
-        // Readline might have added 'args' automatically if echo was autocompleted
-        if (internalRl.history[0] !== answer) {
-          internalRl.history.unshift(answer);
+        // Readline automatically adds lines to history when they are submitted.
+        // If it added a corrupted version (missing the command), we fix it here.
+        if (internalRl.history[0] === answer) {
+           // It's already perfect, do nothing
+        } else {
+           // It's wrong (or missing), so we make sure the first item is the full answer
+           internalRl.history[0] = answer;
         }
       }
 
