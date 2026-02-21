@@ -80,7 +80,13 @@ const rl = createInterface({
 
     if (hits.length === 1) {
       tabCount = 0;
-      return [[`${hits[0]} `], line];
+      const match = hits[0];
+      // Move cursor to the end of the line before inserting
+      rl.write(null, { ctrl: true, name: 'e' });
+      // Delete what the user typed and replace with full command
+      for(let i=0; i<line.length; i++) rl.write(null, { name: 'backspace' });
+      rl.write(`${match} `);
+      return [[], line];
     }
 
     if (hits.length > 1) {
@@ -89,7 +95,12 @@ const rl = createInterface({
       // Case A: we found common characters that the user hasn't typed yet
       if (lcp.length > line.length) {
         tabCount = 0;
-        return [[lcp], line];
+        // Move cursor to the end of the line before inserting
+        rl.write(null, { ctrl: true, name: 'e' });
+        // Delete what the user typed and replace with LCP
+        for(let i=0; i<line.length; i++) rl.write(null, { name: 'backspace' });
+        rl.write(lcp);
+        return [[], line];
       }
 
       // Case B: We are already at the maxium common prefix
