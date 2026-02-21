@@ -61,6 +61,7 @@ function getLongestCommonPrefix(strs: string[]): string {
 const rl = createInterface({
   input: process.stdin,
   output: process.stdout,
+  terminal: true,
   historySize: 1000,
   completer: (line: string) => {
     // 1. look at what the user typed so far
@@ -80,11 +81,8 @@ const rl = createInterface({
 
     if (hits.length === 1) {
       tabCount = 0;
-      const match = hits[0];
-      // Reset the line buffer to include the full command
-      rl.write(null, { ctrl: true, name: 'u' }); // Clear current line
-      rl.write(`${match} `); // Write the full command + space
-      return [[], `${match} `];
+      const match = hits[0] + " ";
+      return [[match], line];
     }
 
     if (hits.length > 1) {
@@ -93,9 +91,7 @@ const rl = createInterface({
       // Case A: we found common characters that the user hasn't typed yet
       if (lcp.length > line.length) {
         tabCount = 0;
-        rl.write(null, { ctrl: true, name: 'u' }); // Clear current line
-        rl.write(lcp); // Write the LCP
-        return [[], lcp];
+        return [[lcp], line];
       }
 
       // Case B: We are already at the maxium common prefix
@@ -529,19 +525,6 @@ function repl() {
     const argsArray = parsed.slice(1); // For other commands
 
     if (command) {
-      // FORCE sync with readline's internal history using the terminal prompt trick
-      const internalRl = rl as any;
-      if (internalRl.history) {
-        // Readline automatically adds lines to history when they are submitted.
-        // If it added a corrupted version (missing the command), we fix it here.
-        if (internalRl.history[0] === answer) {
-           // It's already perfect, do nothing
-        } else {
-           // It's wrong (or missing), so we make sure the first item is the full answer
-           internalRl.history[0] = answer;
-        }
-      }
-
       switch(command) {
         case BuiltIns.EXIT:
           exit(rl);
