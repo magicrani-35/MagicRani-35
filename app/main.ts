@@ -81,7 +81,7 @@ const rl = createInterface({
     if (hits.length === 1) {
       tabCount = 0;
       // Return the match so readline handles the buffer correctly
-      return [[` ${hits[0]} `], line];
+      return [[`${hits[0]} `], line];
     }
 
     if (hits.length > 1) {
@@ -331,7 +331,7 @@ function history(rl: Interface, redirectFile: string | null, isAppend: boolean, 
     // This matches the "   3" pattern for the test.
     const index = (i + 1).toString().padStart(5, " ");
 
-    output += `${index} ${commandHistory[i]}\n`;
+    output += `${index}  ${commandHistory[i]}\n`;
   }
 
   if (stream) {
