@@ -63,10 +63,19 @@ const rl = createInterface({
   terminal: true,
   historySize: 1000,
   completer: (line: string) => {
+    // 1. Refresh options and find hits
     const externalPrograms = getExecutablesInPath();
     const builtinNames = Object.values(BuiltIns) as string[];
     const allOptionNames = Array.from(new Set([...builtinNames, ...externalPrograms])).sort();
-    const hits = allOptionNames.filter((c) => c.startsWith(line));
+    
+    // Only autocomplete the command name (the string until the first space)
+    const tokens = line.split(" ");
+    if (tokens.length > 1) {
+      return [[], line];
+    }
+    const currentToken = tokens[0];
+
+    const hits = allOptionNames.filter((c) => c.startsWith(currentToken));
 
     if (hits.length === 0) {
       process.stdout.write('\x07');
@@ -76,17 +85,13 @@ const rl = createInterface({
 
     if (hits.length === 1) {
       tabCount = 0;
-      const match = hits[0];
-      // COMPLETELY MANUAL INJECTION FOR STABILITY
-      rl.write(null, { ctrl: true, name: 'u' }); // Clear line
-      rl.write(match + " "); // Write full match + space
-      return [[], match + " "];
+      return [[`${hits[0]} `], currentToken];
     }
 
     const lcp = getLongestCommonPrefix(hits);
-    if (lcp.length > line.length) {
+    if (lcp.length > currentToken.length) {
       tabCount = 0;
-      return [[lcp], line];
+      return [[lcp], currentToken];
     } else {
       if (line !== lastTabLine) {
         tabCount = 0;
@@ -395,19 +400,6 @@ function repl() {
     // Record the command in history
     if (answer.trim()) {
       commandHistory.push(answer);
-
-      // CRITICAL FIX: Ensure full line is in readline's history
-      const internalRl = rl as any;
-      if (internalRl.history) {
-        // ALWAYS unshift the raw answer to ensure it's at index 0.
-        // If readline added a fragment, it will now be at index 1.
-        internalRl.history.unshift(answer);
-        
-        // Remove the fragment or duplicate if it exists at index 1
-        if (internalRl.history[1] === answer || answer.endsWith(internalRl.history[1])) {
-          internalRl.history.splice(1, 1);
-        }
-      }
     }
     const parsed = parseCommand(answer);
 
