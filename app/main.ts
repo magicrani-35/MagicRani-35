@@ -457,9 +457,6 @@ function repl() {
     if (answer.trim()) {
       commandHistory.push(answer);
 
-      if (rl.history[0] !== answer) {
-        rl.history.unshift(answer);
-      }
     }
     const parsed = parseCommand(answer);
 
