@@ -63,6 +63,7 @@ const rl = createInterface({
   output: process.stdout,
   terminal: true,
   historySize: 1000,
+  history: [], // Start with an empty explicit history
   completer: (line: string) => {
     // 1. look at what the user typed so far
     // 2. filter our builtins list to find ones that start with that line
@@ -527,12 +528,19 @@ function repl() {
     if (command) {
       const internalRl = rl as any;
       if (internalRl.history) {
-        // If readline automatically added a corrupted version, it will be at index 0.
-        // We ensure that the MOST RECENT entry is exactly what the user typed.
-        if (internalRl.history[0] !== answer) {
-          // If it's corrupted, we fix it by putting the correct answer there.
-          internalRl.history[0] = answer;
+        // Find if 'args' is the first item and remove it
+        if (internalRl.history[0] === args || internalRl.history[0] === argsArray.join(" ")) {
+          internalRl.history.shift();
         }
+        
+        // Ensure the full 'answer' is at the top
+        if (internalRl.history[0] !== answer) {
+          internalRl.history.unshift(answer);
+        }
+        
+        // Ensure NO duplicates of 'answer' exist further down the list
+        // (sometimes readline adds it automatically AND we add it manually)
+        internalRl.history = [internalRl.history[0], ...internalRl.history.slice(1).filter((h: string) => h !== answer)];
       }
       switch(command) {
         case BuiltIns.EXIT:
