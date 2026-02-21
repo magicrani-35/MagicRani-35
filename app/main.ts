@@ -80,8 +80,11 @@ const rl = createInterface({
 
     if (hits.length === 1) {
       tabCount = 0;
-      // return exactly what readline expects: [matches, originalLine]
-      return [[`${hits[0]} `], line];
+      const match = hits[0];
+      // Reset the line buffer to include the full command
+      rl.write(null, { ctrl: true, name: 'u' }); // Clear current line
+      rl.write(`${match} `); // Write the full command + space
+      return [[], `${match} `];
     }
 
     if (hits.length > 1) {
@@ -90,7 +93,9 @@ const rl = createInterface({
       // Case A: we found common characters that the user hasn't typed yet
       if (lcp.length > line.length) {
         tabCount = 0;
-        return [[lcp], line];
+        rl.write(null, { ctrl: true, name: 'u' }); // Clear current line
+        rl.write(lcp); // Write the LCP
+        return [[], lcp];
       }
 
       // Case B: We are already at the maxium common prefix
@@ -531,7 +536,9 @@ function repl() {
         if (internalRl.history[0] === args) {
           internalRl.history.shift();
         }
-        // Force the full command to the top if not already there
+        
+        // Ensure the answer is added to history
+        // Readline might have added 'args' automatically if echo was autocompleted
         if (internalRl.history[0] !== answer) {
           internalRl.history.unshift(answer);
         }
