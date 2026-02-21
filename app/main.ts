@@ -63,136 +63,91 @@ const rl = createInterface({
   output: process.stdout,
   terminal: true,
   historySize: 1000,
-  history: [], // Start with an empty explicit history
   completer: (line: string) => {
-    // 1. look at what the user typed so far
-    // 2. filter our builtins list to find ones that start with that line
     const externalPrograms = getExecutablesInPath();
     const builtinNames = Object.values(BuiltIns) as string[];
     const allOptionNames = Array.from(new Set([...builtinNames, ...externalPrograms])).sort();
-
     const hits = allOptionNames.filter((c) => c.startsWith(line));
 
-    //new: if nothing matches, ring the bell!
     if (hits.length === 0) {
       process.stdout.write('\x07');
-      tabCount = 0; //Reset Count
+      tabCount = 0;
       return [[], line];
     }
 
     if (hits.length === 1) {
       tabCount = 0;
-      const match = hits[0] + " ";
-      return [[match], line];
+      return [[`${hits[0]} `], line];
     }
 
-    if (hits.length > 1) {
-      const lcp = getLongestCommonPrefix(hits);
-
-      // Case A: we found common characters that the user hasn't typed yet
-      if (lcp.length > line.length) {
-        tabCount = 0;
-        return [[lcp], line];
-      }
-
-      // Case B: We are already at the maxium common prefix
-    else {
+    const lcp = getLongestCommonPrefix(hits);
+    if (lcp.length > line.length) {
+      tabCount = 0;
+      return [[lcp], line];
+    } else {
       if (line !== lastTabLine) {
         tabCount = 0;
         lastTabLine = line;
       }
-    }
       tabCount++;
-
       if (tabCount === 1) {
         process.stdout.write('\x07');
       } else if (tabCount >= 2) {
         process.stdout.write("\n" + hits.join("  ") + "\n");
-
-        rl.setPrompt("$ ");
         rl.prompt();
-
         tabCount = 0;
       }
-
-      return[[], line];
+      return [[], line];
     }
-
-    //3. return the result in the format readline expects:
-    // [ [matches], original_line]
-    return [[], line];
   },
 });
+
+rl.setPrompt("$ ");
 
 function exit(rl: Interface) {
   rl.close();
 }
 
-function echo(rl: Interface, content: string, redirectFile: string | null, redirectErrorFile: string | null, isAppend: boolean, isErrorAppend: boolean, stream?: any)  {
-  // 1. If an error file is requested, ensure it exists
+function echo(rl: Interface, content: string, redirectFile: string | null, redirectErrorFile: string | null, isAppend: boolean, isErrorAppend: boolean, stream?: any) {
   if (redirectErrorFile) {
-    if (!isErrorAppend) {
-      fsSync.writeFileSync(redirectErrorFile, "");
-    } else if (!fsSync.existsSync(redirectErrorFile)) {
-      fsSync.writeFileSync(redirectErrorFile, "");
-    }
+    if (!isErrorAppend) fsSync.writeFileSync(redirectErrorFile, "");
+    else if (!fsSync.existsSync(redirectErrorFile)) fsSync.writeFileSync(redirectErrorFile, "");
   }
 
-  // 2. Prepare the final output with a newline
   const output = `${content}\n`;
-
   if (stream) {
     stream.write(output);
     stream.end();
     return;
   }
 
-  // 3. THE "EITHER/OR" LOGIC
   if (redirectFile) {
-    // If redirecting, ONLY write to the file
-    if (isAppend) {
-      fsSync.appendFileSync(redirectFile, output);
-    } else {
-      fsSync.writeFileSync(redirectFile, output);
-    }
+    if (isAppend) fsSync.appendFileSync(redirectFile, output);
+    else fsSync.writeFileSync(redirectFile, output);
   } else {
-    // If NOT redirecting, ONLY write to the terminal
     rl.write(output);
   }
 }
 
 async function findCommandInPath(command: string) {
   const directories = process.env.PATH?.split(path.delimiter);
-  if (!directories) {
-    return null;
-  }
-
+  if (!directories) return null;
   for (const directory of directories) {
     try {
       const stat = await fs.stat(directory);
-      if (!stat.isDirectory()) {
-        throw new Error(`${directory} is not a directory`);
-      }
-
+      if (!stat.isDirectory()) continue;
       const directoryFiles = await fs.readdir(directory);
-      if (directoryFiles.length === 0) {
-        throw new Error(`${directory} is empty`);
-      }
-
       for (const file of directoryFiles) {
         const filePath = path.join(directory, file);
-        const filePathCommand = filePath.slice(filePath.lastIndexOf("/") + 1);
-
-        if (filePathCommand === command) {
+        if (file === command) {
           await fs.access(filePath, fs.constants.X_OK);
           return filePath;
         }
       }
     } catch (error) {}
   }
-
   return null;
-  }
+}
 
 async function type(rl: Interface, command: string, redirectFile: string | null, isAppend: boolean, stream?: any) {
   let output = "";
@@ -349,66 +304,36 @@ function history(rl: Interface, redirectFile: string | null, isAppend: boolean, 
   }
 }
 
-// change 'args: string to 'args: string[]'
-async function executeCommand(rl: Interface, command: string, args: string[], redirectFile: string | null, redirectErrorFile: string | null, isAppend : boolean, isErrorAppend: boolean): Promise<void> {
+async function executeCommand(rl: Interface, command: string, args: string[], redirectFile: string | null, redirectErrorFile: string | null, isAppend: boolean, isErrorAppend: boolean): Promise<void> {
   const fileCommand = await findCommandInPath(command);
   if (!fileCommand) {
-    // Note: This error is from our shell, not the program.
-    // Usually we still print this to the screen.
     rl.write(`${command}: not found\n`);
     return;
   }
 
   return new Promise((resolve) => {
-    // --- ADDED This to Ensure Files are created immediately ---
-    // update: only clear(initialize) if we are not in append mode.
     if (redirectFile) {
-      if (!isAppend || !fsSync.existsSync(redirectFile)) {
-        if (!isAppend) {
-          fsSync.writeFileSync(redirectFile, "");
-        } else if (!fsSync.existsSync(redirectFile)) {
-          fsSync.writeFileSync(redirectFile, "");
-        }
-      }
+      if (!isAppend || !fsSync.existsSync(redirectFile)) fsSync.writeFileSync(redirectFile, "");
     }
     if (redirectErrorFile) {
-      if (!isErrorAppend) {
-        fsSync.writeFileSync(redirectErrorFile, "");
-      } else if (!fsSync.existsSync(redirectErrorFile)) {
-        fsSync.writeFileSync(redirectErrorFile, "");
-      }
+      if (!isErrorAppend || !fsSync.existsSync(redirectErrorFile)) fsSync.writeFileSync(redirectErrorFile, "");
     }
-    execFile(fileCommand.slice(fileCommand.lastIndexOf("/") + 1), args, (error, stdout, stderr) => {
 
-      // 1. Handle errors (stream 2)
-
+    execFile(fileCommand, args, (error, stdout, stderr) => {
       if (stderr) {
-           if (redirectErrorFile) {
-             if (isErrorAppend) {
-               fsSync.appendFileSync(redirectErrorFile, stderr);
-             } else {
-               // If we are redirecting errors, write to the file
-               fsSync.writeFileSync(redirectErrorFile, stderr); // Overwrite the empty file with actual error
-             }
-           } else {
-             // Otherwise, print to terminal
-              rl.write(stderr);
-           }
+        if (redirectErrorFile) {
+          if (isErrorAppend) fsSync.appendFileSync(redirectErrorFile, stderr);
+          else fsSync.writeFileSync(redirectErrorFile, stderr);
+        } else rl.write(stderr);
       }
-          // 2. Handle Normal Output (stream 1)
-            if (stdout) {
-              if (redirectFile) {
-                if (isAppend) {
-                  fsSync.appendFileSync(redirectFile, stdout);
-                } else {
-                  fsSync.writeFileSync(redirectFile, stdout);
-                }
-              } else {
-                rl.write(stdout);
-              }
-            }
-            resolve(); // Always resolve so the shell can continue to the next prompt
-        });
+      if (stdout) {
+        if (redirectFile) {
+          if (isAppend) fsSync.appendFileSync(redirectFile, stdout);
+          else fsSync.writeFileSync(redirectFile, stdout);
+        } else rl.write(stdout);
+      }
+      resolve();
+    });
   });
 }
 
@@ -526,22 +451,6 @@ function repl() {
     const argsArray = parsed.slice(1); // For other commands
 
     if (command) {
-      const internalRl = rl as any;
-      if (internalRl.history) {
-        // Find if 'args' is the first item and remove it
-        if (internalRl.history[0] === args || internalRl.history[0] === argsArray.join(" ")) {
-          internalRl.history.shift();
-        }
-        
-        // Ensure the full 'answer' is at the top
-        if (internalRl.history[0] !== answer) {
-          internalRl.history.unshift(answer);
-        }
-        
-        // Ensure NO duplicates of 'answer' exist further down the list
-        // (sometimes readline adds it automatically AND we add it manually)
-        internalRl.history = [internalRl.history[0], ...internalRl.history.slice(1).filter((h: string) => h !== answer)];
-      }
       switch(command) {
         case BuiltIns.EXIT:
           exit(rl);
