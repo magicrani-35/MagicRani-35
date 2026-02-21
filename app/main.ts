@@ -317,12 +317,15 @@ function parseCommand(input: string): string[] {
   return args;
 }
 
-function history(rl: Interface, redirectFile: string | null, isAppend: boolean, stream?: any) {
+function history(rl: Interface, redirectFile: string | null, isAppend: boolean, limit: number | null, stream?: any) {
   let output = "";
 
-  // FORMAT: " 1 COMMAND"
-  for (let i = 0; i < commandHistory.length; i++) {
-    output += ` ${i + 1} ${commandHistory[i]}\n`;
+  // 1. Decide where to start
+  // If limit is 5, we start 5 items from the end
+  const start = limit ? Math.max(0, commandHistory.length - limit) : 0;
+
+  for (let i = start; i < commandHistory.length; i++) {
+    output += ` ${i + 1}: ${commandHistory[i]}\n`;
   }
 
   if (stream) {
@@ -534,7 +537,8 @@ function repl() {
           cd(rl, args);
           break;
           case BuiltIns.HISTORY:
-            history(rl, redirectFile, isAppend);
+            const limit = parsed[1] ? parseInt(parsed[1]) : null;
+            history(rl, redirectFile, isAppend, limit);
             break;
           default:
             await executeCommand(rl, command, argsArray, redirectFile, redirectErrorFile, isAppend, isErrorAppend);
