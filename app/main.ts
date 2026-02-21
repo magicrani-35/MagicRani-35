@@ -76,9 +76,11 @@ const rl = createInterface({
 
     if (hits.length === 1) {
       tabCount = 0;
-      // return exactly what readline expects: [matches, originalLine]
-      // We must NOT add a space here, as it might mess up the history capture
-      return [[`${hits[0]} `], line];
+      const match = hits[0];
+      // COMPLETELY MANUAL INJECTION FOR STABILITY
+      rl.write(null, { ctrl: true, name: 'u' }); // Clear line
+      rl.write(match + " "); // Write full match + space
+      return [[], match + " "];
     }
 
     const lcp = getLongestCommonPrefix(hits);
@@ -397,21 +399,14 @@ function repl() {
       // CRITICAL FIX: Ensure full line is in readline's history
       const internalRl = rl as any;
       if (internalRl.history) {
-        // Some terminals automatically add the line to history.
-        // We want to make sure the top item is exactly what the user typed.
-        if (internalRl.history[0] !== answer) {
-          // If it's a fragment, replace it.
-          if (answer.endsWith(internalRl.history[0])) {
-            internalRl.history[0] = answer;
-          } else {
-            // If it's not there at all, unshift it.
-            internalRl.history.unshift(answer);
-          }
-        }
+        // ALWAYS unshift the raw answer to ensure it's at index 0.
+        // If readline added a fragment, it will now be at index 1.
+        internalRl.history.unshift(answer);
         
-        // RE-SYNC: Force the history state to persist
-        // In some environments, the first word is lost if we don't 'touch' the array again
-        internalRl.history = [...internalRl.history];
+        // Remove the fragment or duplicate if it exists at index 1
+        if (internalRl.history[1] === answer || answer.endsWith(internalRl.history[1])) {
+          internalRl.history.splice(1, 1);
+        }
       }
     }
     const parsed = parseCommand(answer);
