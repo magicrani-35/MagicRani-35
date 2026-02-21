@@ -76,6 +76,8 @@ const rl = createInterface({
 
     if (hits.length === 1) {
       tabCount = 0;
+      // return exactly what readline expects: [matches, originalLine]
+      // We must NOT add a space here, as it might mess up the history capture
       return [[`${hits[0]} `], line];
     }
 
@@ -384,16 +386,18 @@ function repl() {
     if (answer.trim()) {
       commandHistory.push(answer);
 
-      // CRITICAL FIX: Ensure readline's internal history gets the FULL line
+      // CRITICAL FIX: Direct history repair
       const internalRl = rl as any;
       if (internalRl.history) {
-        // Find if the command is already in history (possibly incomplete)
-        // and remove it so our unshift is the definitive version at index 0.
-        internalRl.history = internalRl.history.filter((h: string) => {
-           // Remove the full answer or any fragment of it
-           return h !== answer && !answer.endsWith(h);
-        });
-        internalRl.history.unshift(answer);
+        // If readline automatically added a corrupted version, it will be at index 0.
+        // If the top item is wrong, we fix it by putting the correct answer there.
+        if (internalRl.history[0] !== answer) {
+          if (answer.endsWith(internalRl.history[0])) {
+            internalRl.history[0] = answer;
+          } else {
+            internalRl.history.unshift(answer);
+          }
+        }
       }
     }
     const parsed = parseCommand(answer);
