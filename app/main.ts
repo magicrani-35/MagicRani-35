@@ -527,13 +527,11 @@ function repl() {
     if (command) {
       const internalRl = rl as any;
       if (internalRl.history) {
-        // Find if any entry in history is just 'args' and remove them all
-        internalRl.history = internalRl.history.filter((h: string) => h !== args && h !== argsArray.join(" "));
-        
-        // Ensure the full answer is at the top of the history
-        if (internalRl.history[0] !== answer) {
-          internalRl.history.unshift(answer);
-        }
+        // If readline automatically added a corrupted version (missing command), remove it
+        // We also remove the current entry because we want to replace it with the 'answer' 
+        // that we push to our commandHistory to ensure perfect consistency.
+        internalRl.history.shift();
+        internalRl.history.unshift(answer);
       }
       switch(command) {
         case BuiltIns.EXIT:
