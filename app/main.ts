@@ -5,6 +5,7 @@ import { execFile, spawn } from "node:child_process";
 import { PassThrough } from "node:stream";
 import fsSync from "node:fs";
 import isRegExp from "type/ts-types/reg-exp/is";
+import * as module from "node:module";
 
 enum BuiltIns {
   EXIT = "exit",
@@ -187,7 +188,7 @@ async function findCommandInPath(command: string) {
   return null;
   }
 
-async function type(rl: Interface, command: string, redirectFile: string | null, isAppend: boolean) {
+async function type(rl: Interface, command: string, redirectFile: string | null, isAppend: boolean, stream?: any) {
   let output = "";
   if (Object.values(BuiltIns).includes(command as BuiltIns)) {
     output = `${command} is a shell builtin\n`;
@@ -198,6 +199,12 @@ async function type(rl: Interface, command: string, redirectFile: string | null,
     } else {
       output = `${command}: not found\n`;
     }
+  }
+
+  // if we have a PIPE stream, write to it and return
+  if (stream) {
+    stream.write(output);
+    return;
   }
 
   // Handle Redirection for the actual "Type" output
@@ -212,8 +219,9 @@ async function type(rl: Interface, command: string, redirectFile: string | null,
   }
 }
 
-function pwd(rl: Interface, redirectFile: string | null, isAppend: boolean) {
+function pwd(rl: Interface, redirectFile: string | null, isAppend: boolean, stream?: any) {
   const output = `${process.cwd()}\n`;
+  if (stream) { stream.write(output); return; }
   if (redirectFile) {
     if (isAppend) {
       fsSync.appendFileSync(redirectFile, output);
@@ -366,37 +374,50 @@ async function executeCommand(rl: Interface, command: string, args: string[], re
 }
 
 async function executePipeline(rl: Interface, firstCommandArgs: string[], secondCommandArgs: string[]) {
-
-
+  const cmd1 = firstCommandArgs[0];
+  const cmd2 = secondCommandArgs[0];
   const bridge = new PassThrough();
 
-  // handle command 1 ( IS it built-in?)
-  if (Object.values(BuiltIns).includes(firstCommandArgs[0] as BuiltIns)) {
-    // If it's a built-in, run it and tell it to write to our 'bridge'
-    if (firstCommandArgs[0] === BuiltIns.ECHO) {
-      echo(rl, firstCommandArgs.slice(1).join(" "), null, null, false, false, bridge);
-    }
-    // (You can add pwd/type here later if needed.
+  // --- PART 1: EXECUTE FIRST COMMAND ---
+  if (Object.values(BuiltIns).includes(cmd1 as BuiltIns)) {
+    if (cmd1 === BuiltIns.ECHO) echo(rl, firstCommandArgs.slice(1).join(" "), null, null, false, false, bridge);
+    else if (cmd1 === BuiltIns.PWD) pwd(rl, null, false, bridge);
+    else if (cmd1 === BuiltIns.TYPE) await type(rl, firstCommandArgs[1], null, false, bridge);
+    bridge.end(); // Tell the next command we're done
   } else {
-    // If it's external, spawn it and pipe its stdout to our bridge
-    const file1 = await findCommandInPath(firstCommandArgs[0]);
+    const file1 = await findCommandInPath(cmd1);
     if (file1) {
-      const p1 = spawn(file1, firstCommandArgs.slice(1));
+      const p1 = spawn(file1,firstCommandArgs.slice(1));
       p1.stdout.pipe(bridge);
+      p1.stderr.on('data', (data) => rl.write(data.toString()));
+    }
+  }
+// --- Part2: EXECUTE SECOND COMMAND ---
+  if (Object.values(BuiltIns).includes(cmd2 as BuiltIns)) {
+    // if the second command is a built-in, it usually ignores stdin.
+    // We just run it and let it print to the screen.
+    if (cmd2 === BuiltIns.ECHO) echo(rl, secondCommandArgs.slice(1).join(" "), null, null, false, false);
+    else if (cmd2 === BuiltIns.PWD) pwd(rl, null, false, false);
+    else if (cmd2 === BuiltIns.TYPE) await type(rl, secondCommandArgs[1], null, false, false);
+    else if (cmd2 === BuiltIns.EXIT) exit(rl);
+
+    // "Drain" the bridge so the first command doesn't hang
+    bridge.resume();
+  } else {
+    const file2 = await findCommandInPath(cmd2);
+    if (file2) {
+      const p2 = spawn(file2,secondCommandArgs.slice(1));
+      bridge.pipe(p2.stdin); // Feed bridge into P2's mouth
+
+      p2.stdout.on('data', (data) => rl.write(data.toString()));
+      p2.stderr.on('data', (data) => rl.write(data.toString()));
+
+      return new Promise<void>((resolve) => {
+        p2.on('close', () => resolve());
+      });
     }
   }
 
-  // Handle command 2 (connect the bridge to its mouth)
-  const file2 = await findCommandInPath(secondCommandArgs[0]);
-  if (file2) {
-    const p2 = spawn(file2, secondCommandArgs.slice(1));
-    bridge.pipe(p2.stdin);
-
-    p2.stdout.on('data', (data) => rl.write(data.toString()));
-    p2.stderr.on('data', (data) => rl.write(data.toString()));
-
-    return new Promise<void>((resolve) => p2.on('close', resolve));
-  }
 }
 
 function repl() {
@@ -472,7 +493,7 @@ function repl() {
           await type(rl, args, redirectFile, isAppend);
           break;
         case BuiltIns.PWD:
-          pwd(rl, redirectFile, isAppend);
+          pwd(rl, redirectFile, isAppend, bridge);
           break;
         case BuiltIns.CD:
           cd(rl, args);
