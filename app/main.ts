@@ -388,10 +388,18 @@ function repl() {
       // CRITICAL FIX: Ensure readline's internal history gets the FULL line
       const internalRl = rl as any;
       if (internalRl.history) {
-        // Readline automatically adds lines, but autocompletion can corrupt them.
-        // We force the most recent entry to be exactly what was typed/submitted.
-        if (internalRl.history[0] !== answer) {
-          internalRl.history[0] = answer;
+        // We force-inject the correct line into the history array.
+        // Some environments add the line automatically, some don't.
+        // If the top item is wrong or the array is empty, we fix it.
+        if (internalRl.history.length === 0 || internalRl.history[0] !== answer) {
+          // If the top item is just 'apple grape' (the missing-prefix bug), replace it.
+          // Otherwise, unshift the new correct entry.
+          const corruptedPattern = parseCommand(answer).slice(1).join(" ");
+          if (internalRl.history[0] === corruptedPattern) {
+            internalRl.history[0] = answer;
+          } else {
+            internalRl.history.unshift(answer);
+          }
         }
       }
     }
