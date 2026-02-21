@@ -394,22 +394,20 @@ function repl() {
     if (answer.trim()) {
       commandHistory.push(answer);
 
-      // CRITICAL FIX: Direct history repair
+      // CRITICAL FIX: Ensure full line is in readline's history
       const internalRl = rl as any;
       if (internalRl.history) {
-        // If readline automatically added a corrupted version, it will be at index 0.
-        // We ensure that the MOST RECENT entry is exactly what the user typed.
-        
-        // Use setImmediate to ensure the automatic unshift by readline has finished
-        setImmediate(() => {
-          if (internalRl.history[0] !== answer) {
-            if (answer.endsWith(internalRl.history[0])) {
-              internalRl.history[0] = answer;
-            } else {
-              internalRl.history.unshift(answer);
-            }
+        // Some terminals automatically add the line to history.
+        // We want to make sure the top item is exactly what the user typed.
+        if (internalRl.history[0] !== answer) {
+          // If it's a fragment (like 'apple grape' instead of 'echo apple grape'), replace it.
+          if (answer.endsWith(internalRl.history[0])) {
+            internalRl.history[0] = answer;
+          } else {
+            // If it's not there at all, unshift it.
+            internalRl.history.unshift(answer);
           }
-        });
+        }
       }
     }
     const parsed = parseCommand(answer);
@@ -428,7 +426,7 @@ function repl() {
       }
       segments.push(currentSegment);
       // Call our new pipline function (we will build this in step 3)
-      await executeMutliPipeline(rl, segments);
+      await executeMultiPipeline(rl, segments);
 
       repl();
       return;
