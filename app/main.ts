@@ -527,11 +527,12 @@ function repl() {
     if (command) {
       const internalRl = rl as any;
       if (internalRl.history) {
-        // If readline automatically added a corrupted version (missing command), remove it
-        // We also remove the current entry because we want to replace it with the 'answer' 
-        // that we push to our commandHistory to ensure perfect consistency.
-        internalRl.history.shift();
-        internalRl.history.unshift(answer);
+        // If readline automatically added a corrupted version, it will be at index 0.
+        // We ensure that the MOST RECENT entry is exactly what the user typed.
+        if (internalRl.history[0] !== answer) {
+          // If it's corrupted, we fix it by putting the correct answer there.
+          internalRl.history[0] = answer;
+        }
       }
       switch(command) {
         case BuiltIns.EXIT:
