@@ -325,7 +325,11 @@ function history(rl: Interface, redirectFile: string | null, isAppend: boolean, 
   const start = limit ? Math.max(0, commandHistory.length - limit) : 0;
 
   for (let i = start; i < commandHistory.length; i++) {
-    output += ` ${i + 1}: ${commandHistory[i]}\n`;
+    // The number (i+1) is turned into a string and padded tp 5 characterswide.
+    // This matches the "   3" pattern for the test.
+    const index = (i + 1).toString().padStart(5, " ");
+
+    output += `${index} ${commandHistory[i]}\n`;
   }
 
   if (stream) {
