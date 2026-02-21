@@ -461,8 +461,7 @@ function repl() {
         rl.history.unshift(answer);
       }
     }
-    const parsed = parseCommand(answer);
-    const pipeIndex = parsed.indexOf("|");
+    const parsed = parseCommand(answer)
 
     if (parsed.includes("|")) {
       const segments: string[][] = [];
