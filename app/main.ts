@@ -378,51 +378,46 @@ async function executeCommand(rl: Interface, command: string, args: string[], re
   });
 }
 
-async function executePipeline(rl: Interface, firstCommandArgs: string[], secondCommandArgs: string[]) {
-  const cmd1 = firstCommandArgs[0];
-  const cmd2 = secondCommandArgs[0];
-  const bridge = new PassThrough();
+async function executeMutliPipeline(rl: Interface, segments: string[][]) {
+  let previousBridge: any = null;
 
-  // --- PART 1: EXECUTE FIRST COMMAND ---
-  if (Object.values(BuiltIns).includes(cmd1 as BuiltIns)) {
-    if (cmd1 === BuiltIns.ECHO) echo(rl, firstCommandArgs.slice(1).join(" "), null, null, false, false, bridge);
-    else if (cmd1 === BuiltIns.PWD) pwd(rl, null, false, bridge);
-    else if (cmd1 === BuiltIns.TYPE) await type(rl, firstCommandArgs[1], null, false, bridge);
-    bridge.end(); // Tell the next command we're done
-  } else {
-    const file1 = await findCommandInPath(cmd1);
-    if (file1) {
-      const p1 = spawn(file1,firstCommandArgs.slice(1));
-      p1.stdout.pipe(bridge);
-      p1.stderr.on('data', (data) => rl.write(data.toString()));
+  for (let i = 0; i < segments.length; i++) {
+    const cmdArgs = segments[i];
+    const cmd = cmdArgs[0];
+    const isLast = i === segments.length - 1;
+
+    const currentBridge = isLast ? null: new PassThrough();
+
+    if (Object.values(BuiltIns).includes(cmd as BuiltIns)) {
+      if (cmd === BuiltIns.ECHO) echo(rl, cmdArgs.slice(1).join(" "), null, null, false, false, currentBridge);
+      else if (cmd === BuiltIns.PWD) pwd(rl, null, false, currentBridge);
+      else if (cmd === BuiltIns.TYPE) await type(rl, cmdArgs[1], null, false, currentBridge);
+
+      if (currentBridge) currentBridge.end();
+      if (previousBridge) previousBridge.resume();
     }
-  }
-// --- Part2: EXECUTE SECOND COMMAND ---
-  if (Object.values(BuiltIns).includes(cmd2 as BuiltIns)) {
-    // if the second command is a built-in, it usually ignores stdin.
-    // We just run it and let it print to the screen.
-    if (cmd2 === BuiltIns.ECHO) echo(rl, secondCommandArgs.slice(1).join(" "), null, null, false, false);
-    else if (cmd2 === BuiltIns.PWD) pwd(rl, null, false, false);
-    else if (cmd2 === BuiltIns.TYPE) await type(rl, secondCommandArgs[1], null, false, false);
-    else if (cmd2 === BuiltIns.EXIT) exit(rl);
+    else {
+      const file = await findCommandInPath(cmd);
+      if (file) {
+        const proc = spawn(file, cmdArgs.slice(1));
 
-    // "Drain" the bridge so the first command doesn't hang
-    bridge.resume();
-  } else {
-    const file2 = await findCommandInPath(cmd2);
-    if (file2) {
-      const p2 = spawn(file2,secondCommandArgs.slice(1));
-      bridge.pipe(p2.stdin); // Feed bridge into P2's mouth
+        if (previousBridge) previousBridge.pipe(proc.stdin);
 
-      p2.stdout.on('data', (data) => rl.write(data.toString()));
-      p2.stderr.on('data', (data) => rl.write(data.toString()));
+        if (currentBridge) {
+          proc.stdout.pipe(currentBridge);
+        } else {
+          proc.stdout.on('data', (data) => rl.write(data.toString()));
+        }
+        proc.stderr.on('data', (data) => rl.write(data.toString()));
 
-      return new Promise<void>((resolve) => {
-        p2.on('close', () => resolve());
-      });
+        if (isLast) {
+          await new Promise<void>((resolve) => proc.on('close', () => resolve()));
+        }
+      }
     }
-  }
 
+    previousBridge = currentBridge;
+  }
 }
 
 function repl() {
@@ -430,13 +425,21 @@ function repl() {
     const parsed = parseCommand(answer);
     const pipeIndex = parsed.indexOf("|");
 
-    if (pipeIndex !== -1) {
-      // split into two parts
-      const firstCommandArgs = parsed.slice(0, pipeIndex);
-      const secondCommandArgs = parsed.slice(pipeIndex + 1);
+    if (parsed.includes("|")) {
+      const segments: string[][] = [];
+      let currentSegment: string[] = [];
 
+      for (const word of parsed) {
+        if (word === "|") {
+          segments.push(currentSegment);
+          currentSegment = [];
+        } else {
+          currentSegment.push(word);
+        }
+      }
+      segments.push(currentSegment);
       // Call our new pipline function (we will build this in step 3)
-      await executePipeline(rl, firstCommandArgs, secondCommandArgs);
+      await executeMutliPipeline(rl, segments);
 
       repl();
       return;
