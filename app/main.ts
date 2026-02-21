@@ -384,6 +384,16 @@ function repl() {
     // Record the command in history
     if (answer.trim()) {
       commandHistory.push(answer);
+
+      // CRITICAL FIX: Ensure readline's internal history gets the FULL line
+      const internalRl = rl as any;
+      if (internalRl.history) {
+        // Readline automatically adds lines, but autocompletion can corrupt them.
+        // We force the most recent entry to be exactly what was typed/submitted.
+        if (internalRl.history[0] !== answer) {
+          internalRl.history[0] = answer;
+        }
+      }
     }
     const parsed = parseCommand(answer);
 
