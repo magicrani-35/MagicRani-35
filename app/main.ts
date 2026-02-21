@@ -80,7 +80,7 @@ const rl = createInterface({
 
     if (hits.length === 1) {
       tabCount = 0;
-      // Return the match so readline handles the buffer correctly
+      // return exactly what readline expects: [matches, originalLine]
       return [[`${hits[0]} `], line];
     }
 
@@ -457,13 +457,6 @@ function repl() {
     // Record the command in history
     if (answer.trim()) {
       commandHistory.push(answer);
-      
-      // FORCE sync with readline's internal history
-      // We cast to 'any' because some TypeScript versions don't expose the history property
-      const internalRl = rl as any;
-      if (internalRl.history && internalRl.history[0] !== answer) {
-        internalRl.history.unshift(answer);
-      }
     }
     const parsed = parseCommand(answer);
 
@@ -531,6 +524,12 @@ function repl() {
     const argsArray = parsed.slice(1); // For other commands
 
     if (command) {
+      // Manual add to internal history just before execution
+      const internalRl = rl as any;
+      if (internalRl.history && (internalRl.history.length === 0 || internalRl.history[0] !== answer)) {
+        internalRl.history.unshift(answer);
+      }
+
       switch(command) {
         case BuiltIns.EXIT:
           exit(rl);
