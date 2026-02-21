@@ -400,7 +400,7 @@ function repl() {
         // Some terminals automatically add the line to history.
         // We want to make sure the top item is exactly what the user typed.
         if (internalRl.history[0] !== answer) {
-          // If it's a fragment (like 'apple grape' instead of 'echo apple grape'), replace it.
+          // If it's a fragment, replace it.
           if (answer.endsWith(internalRl.history[0])) {
             internalRl.history[0] = answer;
           } else {
@@ -408,6 +408,10 @@ function repl() {
             internalRl.history.unshift(answer);
           }
         }
+        
+        // RE-SYNC: Force the history state to persist
+        // In some environments, the first word is lost if we don't 'touch' the array again
+        internalRl.history = [...internalRl.history];
       }
     }
     const parsed = parseCommand(answer);
