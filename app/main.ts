@@ -12,13 +12,15 @@ enum BuiltIns {
   ECHO = "echo",
   TYPE = "type",
   PWD = "pwd",
-  CD = "cd"
+  CD = "cd",
+  HISTORY = "history"
 }
 
 let tabCount = 0;
 let lastTabLine = "";
 
 const builtins = Object.values(BuiltIns).map(cmd => `${cmd} `);
+const commandHistory: string[] = [];
 
 function getExecutablesInPath(): string[] {
   const pathEnv = process.env.PATH || "";
@@ -315,6 +317,27 @@ function parseCommand(input: string): string[] {
   return args;
 }
 
+function history(rl: Interface, redirectFile: string | null, isAppend: boolean, stream?: any) {
+  let output = "";
+
+  // FORMAT: " 1 COMMAND"
+  for (let i = 0; i < commandHistory.length; i++) {
+    output += ` ${i + 1} ${commandHistory[i]}\n`;
+  }
+
+  if (stream) {
+    stream.write(output);
+    return;
+  }
+
+  if (redirectFile) {
+    if (isAppend) fsSync.appendFileSync(redirectFile, output);
+    else fsSync.writeFileSync(redirectFile, output);
+  } else {
+    rl.write(output);
+  }
+}
+
 // change 'args: string to 'args: string[]'
 async function executeCommand(rl: Interface, command: string, args: string[], redirectFile: string | null, redirectErrorFile: string | null, isAppend : boolean, isErrorAppend: boolean): Promise<void> {
   const fileCommand = await findCommandInPath(command);
@@ -422,6 +445,10 @@ async function executeMutliPipeline(rl: Interface, segments: string[][]) {
 
 function repl() {
   rl.question("$ ", async answer => {
+    // Record the command in history (even if it's invalid)
+    if (answer.trim()) {
+      commandHistory.push(answer);
+    }
     const parsed = parseCommand(answer);
     const pipeIndex = parsed.indexOf("|");
 
@@ -506,6 +533,9 @@ function repl() {
         case BuiltIns.CD:
           cd(rl, args);
           break;
+          case BuiltIns.HISTORY:
+            history(rl, redirectFile, isAppend);
+            break;
           default:
             await executeCommand(rl, command, argsArray, redirectFile, redirectErrorFile, isAppend, isErrorAppend);
       }
