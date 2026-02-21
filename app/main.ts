@@ -526,8 +526,15 @@ function repl() {
 
     if (command) {
       const internalRl = rl as any;
-      if (internalRl.history && internalRl.history[0] !== answer) {
-        internalRl.history.unshift(answer);
+      if (internalRl.history) {
+        // If readline automatically added a corrupted version (missing command), remove it
+        if (internalRl.history[0] === args || internalRl.history[0] === argsArray.join(" ")) {
+          internalRl.history.shift();
+        }
+        // Always ensure the full answer is at the top of the history
+        if (internalRl.history[0] !== answer) {
+          internalRl.history.unshift(answer);
+        }
       }
       switch(command) {
         case BuiltIns.EXIT:
