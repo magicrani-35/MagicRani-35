@@ -454,10 +454,16 @@ async function executeMutliPipeline(rl: Interface, segments: string[][]) {
 
 function repl() {
   rl.question("$ ", async answer => {
-    // Record the command in history (even if it's invalid)
+    // Record the command in history
     if (answer.trim()) {
       commandHistory.push(answer);
-
+      
+      // FORCE sync with readline's internal history
+      // We cast to 'any' because some TypeScript versions don't expose the history property
+      const internalRl = rl as any;
+      if (internalRl.history && internalRl.history[0] !== answer) {
+        internalRl.history.unshift(answer);
+      }
     }
     const parsed = parseCommand(answer);
 
