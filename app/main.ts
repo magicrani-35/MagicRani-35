@@ -390,14 +390,18 @@ function repl() {
       const internalRl = rl as any;
       if (internalRl.history) {
         // If readline automatically added a corrupted version, it will be at index 0.
-        // If the top item is wrong, we fix it by putting the correct answer there.
-        if (internalRl.history[0] !== answer) {
-          if (answer.endsWith(internalRl.history[0])) {
-            internalRl.history[0] = answer;
-          } else {
-            internalRl.history.unshift(answer);
+        // We ensure that the MOST RECENT entry is exactly what the user typed.
+        
+        // Use setImmediate to ensure the automatic unshift by readline has finished
+        setImmediate(() => {
+          if (internalRl.history[0] !== answer) {
+            if (answer.endsWith(internalRl.history[0])) {
+              internalRl.history[0] = answer;
+            } else {
+              internalRl.history.unshift(answer);
+            }
           }
-        }
+        });
       }
     }
     const parsed = parseCommand(answer);
