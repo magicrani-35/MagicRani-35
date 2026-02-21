@@ -4,7 +4,6 @@ import path from "node:path";
 import { execFile, spawn } from "node:child_process";
 import { PassThrough } from "node:stream";
 import fsSync from "node:fs";
-import isRegExp from "type/ts-types/reg-exp/is";
 import * as module from "node:module";
 
 enum BuiltIns {
@@ -108,7 +107,7 @@ function exit(rl: Interface) {
   rl.close();
 }
 
-function echo(rl: Interface, content: string, redirectFile: string | null, redirectErrorFile: string | null, isAppend: boolean, isErrorAppend: boolean, stream?: any) {
+function echo(rl: Interface, content: string, redirectFile: string | null, redirectErrorFile: string | null, isAppend: boolean, isErrorAppend: boolean, limit, stream?: any) {
   if (redirectErrorFile) {
     if (!isErrorAppend) fsSync.writeFileSync(redirectErrorFile, "");
     else if (!fsSync.existsSync(redirectErrorFile)) fsSync.writeFileSync(redirectErrorFile, "");
