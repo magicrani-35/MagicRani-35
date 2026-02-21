@@ -525,6 +525,10 @@ function repl() {
     const argsArray = parsed.slice(1); // For other commands
 
     if (command) {
+      const internalRl = rl as any;
+      if (internalRl.history && internalRl.history[0] !== answer) {
+        internalRl.history.unshift(answer);
+      }
       switch(command) {
         case BuiltIns.EXIT:
           exit(rl);
