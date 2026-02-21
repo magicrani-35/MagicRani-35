@@ -221,7 +221,12 @@ async function type(rl: Interface, command: string, redirectFile: string | null,
 
 function pwd(rl: Interface, redirectFile: string | null, isAppend: boolean, stream?: any) {
   const output = `${process.cwd()}\n`;
-  if (stream) { stream.write(output); return; }
+
+  if (stream) {
+    stream.write(output);
+    return;
+  }
+
   if (redirectFile) {
     if (isAppend) {
       fsSync.appendFileSync(redirectFile, output);
@@ -493,7 +498,7 @@ function repl() {
           await type(rl, args, redirectFile, isAppend);
           break;
         case BuiltIns.PWD:
-          pwd(rl, redirectFile, isAppend, bridge);
+          pwd(rl, redirectFile, isAppend);
           break;
         case BuiltIns.CD:
           cd(rl, args);
