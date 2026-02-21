@@ -524,10 +524,17 @@ function repl() {
     const argsArray = parsed.slice(1); // For other commands
 
     if (command) {
-      // Manual add to internal history just before execution
+      // FORCE sync with readline's internal history using the terminal prompt trick
       const internalRl = rl as any;
-      if (internalRl.history && (internalRl.history.length === 0 || internalRl.history[0] !== answer)) {
-        internalRl.history.unshift(answer);
+      if (internalRl.history) {
+        // If the top history item is just arguments, remove it
+        if (internalRl.history[0] === args) {
+          internalRl.history.shift();
+        }
+        // Force the full command to the top if not already there
+        if (internalRl.history[0] !== answer) {
+          internalRl.history.unshift(answer);
+        }
       }
 
       switch(command) {
