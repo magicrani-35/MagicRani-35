@@ -107,7 +107,7 @@ function exit(rl: Interface) {
   rl.close();
 }
 
-function echo(rl: Interface, content: string, redirectFile: string | null, redirectErrorFile: string | null, isAppend: boolean, isErrorAppend: boolean, limit, stream?: any) {
+function echo(rl: Interface, content: string, redirectFile: string | null, redirectErrorFile: string | null, isAppend: boolean, isErrorAppend: boolean, stream?: any) {
   if (redirectErrorFile) {
     if (!isErrorAppend) fsSync.writeFileSync(redirectErrorFile, "");
     else if (!fsSync.existsSync(redirectErrorFile)) fsSync.writeFileSync(redirectErrorFile, "");
