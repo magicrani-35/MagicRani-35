@@ -61,6 +61,7 @@ function getLongestCommonPrefix(strs: string[]): string {
 const rl = createInterface({
   input: process.stdin,
   output: process.stdout,
+  historySize: 1000,
   completer: (line: string) => {
     // 1. look at what the user typed so far
     // 2. filter our builtins list to find ones that start with that line
@@ -455,6 +456,10 @@ function repl() {
     // Record the command in history (even if it's invalid)
     if (answer.trim()) {
       commandHistory.push(answer);
+
+      if (rl.history[0] !== answer) {
+        rl.history.unshift(answer);
+      }
     }
     const parsed = parseCommand(answer);
     const pipeIndex = parsed.indexOf("|");
