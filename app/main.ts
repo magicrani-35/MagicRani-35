@@ -169,7 +169,6 @@ async function type(rl: Interface, command: string, redirectFile: string | null,
     return;
   }
 
-  // Handle Redirection for the actual "Type" output
   if (redirectFile) {
     if (isAppend) {
       fsSync.appendFileSync(redirectFile, output);
@@ -308,7 +307,13 @@ function history(rl: Interface, redirectFile: string | null, isAppend: boolean, 
 async function executeCommand(rl: Interface, command: string, args: string[], redirectFile: string | null, redirectErrorFile: string | null, isAppend: boolean, isErrorAppend: boolean): Promise<void> {
   const fileCommand = await findCommandInPath(command);
   if (!fileCommand) {
-    rl.write(`${command}: not found\n`);
+    const errorMsg = `${command}: not found\n`;
+    if (redirectErrorFile) {
+      if (isErrorAppend) fsSync.appendFileSync(redirectErrorFile, errorMsg);
+      else fsSync.writeFileSync(redirectErrorFile, errorMsg);
+    } else {
+      rl.write(errorMsg);
+    }
     return;
   }
 
@@ -338,7 +343,7 @@ async function executeCommand(rl: Interface, command: string, args: string[], re
   });
 }
 
-async function executeMutliPipeline(rl: Interface, segments: string[][]) {
+async function executeMultiPipeline(rl: Interface, segments: string[][]) {
   let previousBridge: any = null;
 
   for (let i = 0; i < segments.length; i++) {
@@ -346,17 +351,20 @@ async function executeMutliPipeline(rl: Interface, segments: string[][]) {
     const cmd = cmdArgs[0];
     const isLast = i === segments.length - 1;
 
-    const currentBridge = isLast ? null: new PassThrough();
+    const currentBridge = isLast ? null : new PassThrough();
 
     if (Object.values(BuiltIns).includes(cmd as BuiltIns)) {
       if (cmd === BuiltIns.ECHO) echo(rl, cmdArgs.slice(1).join(" "), null, null, false, false, currentBridge);
       else if (cmd === BuiltIns.PWD) pwd(rl, null, false, currentBridge);
       else if (cmd === BuiltIns.TYPE) await type(rl, cmdArgs[1], null, false, currentBridge);
+      else if (cmd === BuiltIns.HISTORY) {
+        const limit = cmdArgs[1] ? parseInt(cmdArgs[1]) : null;
+        history(rl, null, false, limit, currentBridge);
+      }
 
       if (currentBridge) currentBridge.end();
       if (previousBridge) previousBridge.resume();
-    }
-    else {
+    } else {
       const file = await findCommandInPath(cmd);
       if (file) {
         const proc = spawn(file, cmdArgs.slice(1));
