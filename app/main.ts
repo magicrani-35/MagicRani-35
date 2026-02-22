@@ -1,9 +1,10 @@
 import { createInterface, Interface } from "readline";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { execFile, spawn } from "node:child_process";
-import { PassThrough } from "node:stream";
+import { execFile, spawn, spawnSync } from "node:child_process";
+import { Readable, PassThrough } from "node:stream";
 import fsSync from "node:fs";
+import { stdout } from "node:process";
 import * as module from "node:module";
 
 enum BuiltIns {
@@ -81,6 +82,8 @@ const rl = createInterface({
 
     if (hits.length === 1) {
       tabCount = 0;
+      // return exactly what readline expects: [matches, originalLine]
+      // currentToken is line because we are autocompleting the start of the line
       return [[`${hits[0]} `], line];
     }
 
@@ -98,7 +101,7 @@ const rl = createInterface({
         process.stdout.write('\x07');
       } else if (tabCount >= 2) {
         process.stdout.write("\n" + hits.join("  ") + "\n");
-        rl.prompt();
+        rl.prompt(true);
         tabCount = 0;
       }
       return [[], line];
@@ -472,14 +475,19 @@ function repl() {
       const internalRl = rl as any;
       if (internalRl.history) {
         // Log history state for debugging if needed (uncomment next line)
-        // console.log("DEBUG: history before unshift:", internalRl.history);
+        // console.log("DEBUG: history before fix:", internalRl.history);
         
-        // Always unshift the answer. Readline's automatic behavior is inconsistent 
-        // across environments, so manual control is the only way to be sure.
-        // We avoid duplicates at the very top.
+        // Find any corrupted entry (missing prefix) and remove it
+        // readline might have added 'banana mango' automatically.
+        internalRl.history = internalRl.history.filter((h: string) => h !== answer.split(" ").slice(1).join(" "));
+
+        // Always ensure the definitive full command is at the top.
         if (internalRl.history[0] !== answer) {
           internalRl.history.unshift(answer);
         }
+        
+        // Remove duplicates of the answer itself that might have been added
+        internalRl.history = [internalRl.history[0], ...internalRl.history.slice(1).filter((h: string) => h !== answer)];
       }
 
       switch(command) {
