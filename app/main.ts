@@ -143,15 +143,33 @@ const commands: Record<string, (args: string) => { stdout: string, stderr: strin
     }
   },
   'history': (args) => {
+    const parts = args.trim().split(/\s+/);
+
+    // Case 1: history -r <filename>
+    if (parts[0] === "-r") {
+      const filename = parts[1];
+      if (filename && fs.existsSync(filename)) {
+        const fileContent = fs.readFileSync(filename, 'utf-8');
+        // Split file into lines and add each one to history
+        const lines = fileContent.split('\n');
+        for (const line of lines) {
+          if (line.trim()) {
+            history.push(line);
+          }
+        }
+        return { stdout: '', stderr: '' };
+      }
+    }
     let start;
-    if (args) {
-      start = history.length - Number(args)
+    if (args && !isNaN(Number(args))) {
+      start = Math.max(0,history.length - Number(args));
     } else {
       start = 0
     }
     let response = ''
     for (let i=start; i < history.length; i++) {
-      response += `${i+1} ${history[i]}\n`
+      const paddedIndex = (i + 1).toString().padStart(5, ' ');
+      response += `${paddedIndex} ${history[i]}\n`
     }
     return { stdout: response, stderr: ''}
   }
