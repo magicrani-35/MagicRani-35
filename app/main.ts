@@ -79,12 +79,10 @@ const rl = createInterface({
         return [[], line];
       }
 
-      if (hits.length === 1) {
-        tabCount = 0;
-        // return exactly what readline expects: [matches, currentToken]
-        // currentToken is everything from the start of the line up to the cursor
-        return [[`${hits[0]} `], line];
-      }
+    if (hits.length === 1) {
+      tabCount = 0;
+      return [[`${hits[0]} `], line];
+    }
 
       const lcp = getLongestCommonPrefix(hits);
       if (lcp.length > line.length) {
@@ -400,27 +398,8 @@ async function executeMultiPipeline(rl: Interface, segments: string[][]) {
 function repl() {
   rl.prompt();
   rl.once("line", async answer => {
-    // Record the command in history
-    if (answer.trim()) {
-      commandHistory.push(answer);
-    }
-    
-    // EXPLICIT SYNC: Force the full answer into readline's history
-    // Node.js usually adds the submitted line automatically, but we ensure it's correct
-    const internalRl = rl as any;
-    if (internalRl.history) {
-      // Check if readline added a corrupted fragment
-      if (internalRl.history[0] !== answer) {
-        // If it's a fragment (e.g. 'apple grape' instead of 'echo apple grape'), replace it
-        if (answer.endsWith(internalRl.history[0])) {
-          internalRl.history[0] = answer;
-        } else {
-          // If it's missing entirely, unshift it
-          internalRl.history.unshift(answer);
-        }
-      }
-    }
-
+    // Moved commandHistory.push and repair logic inside if (command) block
+    // to avoid double-processing
     const parsed = parseCommand(answer);
 
     if (parsed.includes("|")) {
@@ -488,6 +467,23 @@ function repl() {
     const argsArray = parsed.slice(1);
 
     if (command) {
+      // Record to commandHistory for the builtin command
+      if (answer.trim()) {
+        commandHistory.push(answer);
+      }
+
+      // CRITICAL FIX: Ensure full line is in readline's history
+      const internalRl = rl as any;
+      if (internalRl.history) {
+        if (internalRl.history[0] !== answer) {
+          if (answer.endsWith(internalRl.history[0])) {
+            internalRl.history[0] = answer;
+          } else if (internalRl.history[0] !== answer) {
+            internalRl.history.unshift(answer);
+          }
+        }
+      }
+
       switch(command) {
         case BuiltIns.EXIT:
           exit(rl);
