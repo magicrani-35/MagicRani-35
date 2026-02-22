@@ -15,6 +15,25 @@ const history: string[] = [];
 let sessionHistoryStart = 0;
 let tab: boolean = false;
 
+// --- STARTUP: Load history from HISTFILE ---
+const histFile = process.env.HISTFILE;
+if (histFile && fs.existsSync(histFile)) {
+  try {
+    const fileContent = fs.readFileSync(histFile, 'utf-8');
+    const lines = fileContent.split('\n');
+    for (const line of lines) {
+      if (line.trim()) {
+        history.push(line);
+      }
+    }
+    // Set the session start marker after loading the initial history
+    sessionHistoryStart = history.length;
+  } catch (e) {
+    // Silently ignore errors reading HISTFILE
+  }
+}
+// -------------------------------------------
+
 function getSuggestion(builts: string[], command: string): [string[], string] | undefined {
   const similerCommand = new Set()
   const hits = builts.filter((value) => value.startsWith(command));
