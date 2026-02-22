@@ -68,11 +68,10 @@ const rl = createInterface({
     const allOptionNames = Array.from(new Set([...builtinNames, ...externalPrograms])).sort();
     
     // Check if we are completing the first word (command)
-    const lineUntilCursor = line; 
-    const isFirstWord = !lineUntilCursor.includes(" ");
+    const isFirstWord = !line.includes(" ");
 
     if (isFirstWord) {
-      const hits = allOptionNames.filter((c) => c.startsWith(lineUntilCursor));
+      const hits = allOptionNames.filter((c) => c.startsWith(line));
 
       if (hits.length === 0) {
         process.stdout.write('\x07');
@@ -99,7 +98,8 @@ const rl = createInterface({
           process.stdout.write('\x07');
         } else if (tabCount >= 2) {
           process.stdout.write("\n" + hits.join("  ") + "\n");
-          rl.prompt();
+          // USE rl.prompt() WITHOUT rl.setPrompt to avoid buffer corruption
+          rl.prompt(true); 
           tabCount = 0;
         }
         return [[], line];
@@ -396,23 +396,11 @@ async function executeMultiPipeline(rl: Interface, segments: string[][]) {
 }
 
 function repl() {
-  rl.question("$ ", async answer => {
+  rl.prompt();
+  rl.once("line", async answer => {
     // Record the command in history
     if (answer.trim()) {
       commandHistory.push(answer);
-      
-      const internalRl = rl as any;
-      if (internalRl.history) {
-        // Find if any entry in history is a 'corrupted' version (the suffix of the answer)
-        // and remove them so our unshift is the definitive version at index 0.
-        // This is necessary because readline might automatically add the suffix
-        // when autocompletion was used.
-        internalRl.history = internalRl.history.filter((h: string) => {
-           const isCorruptedFragment = h !== answer && answer.endsWith(h);
-           return !isCorruptedFragment && h !== answer;
-        });
-        internalRl.history.unshift(answer);
-      }
     }
     const parsed = parseCommand(answer);
 
