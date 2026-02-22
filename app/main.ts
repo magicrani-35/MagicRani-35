@@ -38,7 +38,7 @@ function getSuggestion(builts: string[], command: string): [string[], string] | 
   }
   const allCommand = [...similerCommand].sort() as string[]
   if (!allCommand.length) {
-    return [[`${command}\x07 `], command]
+    return [[`${command}\x07`], command]
   } else if (allCommand.length == 1) {
     return [[`${allCommand[0]} `], command]
   } else {
