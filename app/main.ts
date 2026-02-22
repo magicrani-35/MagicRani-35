@@ -63,50 +63,50 @@ const rl = createInterface({
   terminal: true,
   historySize: 1000,
   completer: (line: string) => {
-    // 1. Refresh options and find hits
     const externalPrograms = getExecutablesInPath();
     const builtinNames = Object.values(BuiltIns) as string[];
     const allOptionNames = Array.from(new Set([...builtinNames, ...externalPrograms])).sort();
     
-    // Only autocomplete the command name (the string until the first space)
-    const tokens = line.split(" ");
-    if (tokens.length > 1) {
-      return [[], line];
-    }
-    const currentToken = tokens[0];
+    // Check if we are completing the first word (command)
+    const lineUntilCursor = line; 
+    const isFirstWord = !lineUntilCursor.includes(" ");
 
-    const hits = allOptionNames.filter((c) => c.startsWith(currentToken));
+    if (isFirstWord) {
+      const hits = allOptionNames.filter((c) => c.startsWith(lineUntilCursor));
 
-    if (hits.length === 0) {
-      process.stdout.write('\x07');
-      tabCount = 0;
-      return [[], line];
-    }
-
-    if (hits.length === 1) {
-      tabCount = 0;
-      return [[`${hits[0]} `], currentToken];
-    }
-
-    const lcp = getLongestCommonPrefix(hits);
-    if (lcp.length > currentToken.length) {
-      tabCount = 0;
-      return [[lcp], currentToken];
-    } else {
-      if (line !== lastTabLine) {
-        tabCount = 0;
-        lastTabLine = line;
-      }
-      tabCount++;
-      if (tabCount === 1) {
+      if (hits.length === 0) {
         process.stdout.write('\x07');
-      } else if (tabCount >= 2) {
-        process.stdout.write("\n" + hits.join("  ") + "\n");
-        rl.prompt();
         tabCount = 0;
+        return [[], line];
       }
-      return [[], line];
+
+      if (hits.length === 1) {
+        tabCount = 0;
+        return [[`${hits[0]} `], line];
+      }
+
+      const lcp = getLongestCommonPrefix(hits);
+      if (lcp.length > line.length) {
+        tabCount = 0;
+        return [[lcp], line];
+      } else {
+        if (line !== lastTabLine) {
+          tabCount = 0;
+          lastTabLine = line;
+        }
+        tabCount++;
+        if (tabCount === 1) {
+          process.stdout.write('\x07');
+        } else if (tabCount >= 2) {
+          process.stdout.write("\n" + hits.join("  ") + "\n");
+          rl.prompt();
+          tabCount = 0;
+        }
+        return [[], line];
+      }
     }
+
+    return [[], line];
   },
 });
 
