@@ -403,21 +403,29 @@ function repl() {
     // Record the command in history
     if (answer.trim()) {
       commandHistory.push(answer);
-      
-      // EXPLICIT SYNC: Ensure internal history is accurate
-      const internalRl = rl as any;
-      if (internalRl.history) {
-        if (internalRl.history[0] !== answer) {
+    }
+    
+    // EXPLICIT SYNC: Force the full answer into readline's history
+    // Node.js usually adds the submitted line automatically, but we ensure it's correct
+    const internalRl = rl as any;
+    if (internalRl.history) {
+      // Check if readline added a corrupted fragment
+      if (internalRl.history[0] !== answer) {
+        // If it's a fragment (e.g. 'apple grape' instead of 'echo apple grape'), replace it
+        if (answer.endsWith(internalRl.history[0])) {
+          internalRl.history[0] = answer;
+        } else {
+          // If it's missing entirely, unshift it
           internalRl.history.unshift(answer);
         }
       }
     }
+
     const parsed = parseCommand(answer);
 
     if (parsed.includes("|")) {
       const segments: string[][] = [];
       let currentSegment: string[] = [];
-
       for (const word of parsed) {
         if (word === "|") {
           segments.push(currentSegment);
@@ -427,19 +435,21 @@ function repl() {
         }
       }
       segments.push(currentSegment);
-      // Call our new pipline function (we will build this in step 3)
       await executeMultiPipeline(rl, segments);
-
-      repl();
+      rl.prompt();
       return;
     }
-    if  (parsed.length === 0) { repl(); return; }
 
-    // --- clean REDIRECTION LOGIC ---
+    if (parsed.length === 0) {
+      rl.prompt();
+      return;
+    }
+
+    // --- Redirection Logic ---
     let redirectFile: string | null = null;
     let redirectErrorFile: string | null = null;
-    let isAppend: boolean = false;
-    let isErrorAppend: boolean = false;
+    let isAppend = false;
+    let isErrorAppend = false;
 
     // 1. Check for APPEND stdout (>> or 1>>)
     let appendIndex = parsed.indexOf(">>");
@@ -474,8 +484,8 @@ function repl() {
     }
     // -------------------------------
     const command = parsed[0];
-    const args = parsed.slice(1).join(" "); // For echo
-    const argsArray = parsed.slice(1); // For other commands
+    const args = parsed.slice(1).join(" ");
+    const argsArray = parsed.slice(1);
 
     if (command) {
       switch(command) {
@@ -483,8 +493,7 @@ function repl() {
           exit(rl);
           return;
         case BuiltIns.ECHO:
-          // Adding redirectFile here
-          echo(rl, args, redirectFile, redirectErrorFile, isAppend, isErrorAppend); // Pass both!
+          echo(rl, args, redirectFile, redirectErrorFile, isAppend, isErrorAppend);
           break;
         case BuiltIns.TYPE:
           await type(rl, args, redirectFile, isAppend);
@@ -495,16 +504,15 @@ function repl() {
         case BuiltIns.CD:
           cd(rl, args);
           break;
-          case BuiltIns.HISTORY:
-            const limit = parsed[1] ? parseInt(parsed[1]) : null;
-            history(rl, redirectFile, isAppend, limit);
-            break;
-          default:
-            await executeCommand(rl, command, argsArray, redirectFile, redirectErrorFile, isAppend, isErrorAppend);
+        case BuiltIns.HISTORY:
+          const limit = parsed[1] ? parseInt(parsed[1]) : null;
+          history(rl, redirectFile, isAppend, limit);
+          break;
+        default:
+          await executeCommand(rl, command, argsArray, redirectFile, redirectErrorFile, isAppend, isErrorAppend);
       }
     }
-
-      repl();
+    repl();
   });
 }
 
