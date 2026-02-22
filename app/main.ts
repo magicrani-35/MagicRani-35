@@ -401,10 +401,16 @@ function repl() {
     if (answer.trim()) {
       commandHistory.push(answer);
       
-      // CRITICAL FIX FOR CODECRAFTERS: 
-      // Manual sync to ensure 'echo' isn't stripped during recall.
       const internalRl = rl as any;
-      if (internalRl.history && (internalRl.history.length === 0 || internalRl.history[0] !== answer)) {
+      if (internalRl.history) {
+        // Find if any entry in history is a 'corrupted' version (the suffix of the answer)
+        // and remove them so our unshift is the definitive version at index 0.
+        // This is necessary because readline might automatically add the suffix
+        // when autocompletion was used.
+        internalRl.history = internalRl.history.filter((h: string) => {
+           const isCorruptedFragment = h !== answer && answer.endsWith(h);
+           return !isCorruptedFragment && h !== answer;
+        });
         internalRl.history.unshift(answer);
       }
     }
