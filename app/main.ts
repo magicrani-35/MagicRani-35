@@ -170,7 +170,17 @@ const commands: Record<string, (args: string) => { stdout: string, stderr: strin
       return { stdout: "", stderr: "" };
     }
 
-    // Case 3: Normal history (with optional limit)
+    // Case 3: history -a <filename> (Append)
+    if (parts[0] === "-a") {
+      const filename = parts[1];
+      if (filename) {
+        const data = history.join("\n") + "\n";
+        fs.appendFileSync(filename, data);
+      }
+      return { stdout: "", stderr: "" };
+    }
+
+    // Case 4: Normal history (with optional limit)
     let start;
     if (args && !isNaN(Number(args))) {
       start = Math.max(0, history.length - Number(args));
