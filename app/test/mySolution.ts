@@ -1,0 +1,506 @@
+import { createInterface, Interface } from "readline";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { execFile, spawn, spawnSync } from "node:child_process";
+import { Readable, PassThrough } from "node:stream";
+import fsSync from "node:fs";
+import { stdout } from "node:process";
+import * as module from "node:module";
+
+enum BuiltIns {
+    EXIT = "exit",
+    ECHO = "echo",
+    TYPE = "type",
+    PWD = "pwd",
+    CD = "cd",
+    HISTORY = "history"
+}
+
+let tabCount = 0;
+let lastTabLine = "";
+
+const builtins = Object.values(BuiltIns).map(cmd => `${cmd} `);
+const commandHistory: string[] = [];
+
+function getExecutablesInPath(): string[] {
+    const pathEnv = process.env.PATH || "";
+    const directories = pathEnv.split(path.delimiter);
+    const executables: string[] = [];
+
+    for (const dir of directories) {
+        try {
+            // Use the 'Sync' version because completer doesn't support await
+            const files = fsSync.readdirSync(dir);
+            executables.push(...files);
+        } catch (e) {
+            // Skip folders we can't read
+        }
+    }
+
+    //remove duplicates and return
+    return Array.from(new Set(executables));
+}
+
+function getLongestCommonPrefix(strs: string[]): string {
+    if (strs.length === 0) return "";
+
+    // start by assuming the first string is the prefix
+    let prefix = strs[0];
+
+    for (let i = 1; i < strs.length; i++) {
+        // Keep shortening the prefix until it matches the start of the next string
+        while (strs[i].indexOf(prefix) !== 0) {
+            prefix = prefix.substring(0, prefix.length - 1);
+            if (prefix === "") return "";
+        }
+    }
+    return prefix;
+}
+
+
+const rl = createInterface({
+    input: process.stdin,
+    output: process.stdout,
+    terminal: true,
+    historySize: 1000,
+    completer: (line: string) => {
+        const externalPrograms = getExecutablesInPath();
+        const builtinNames = Object.values(BuiltIns) as string[];
+        const allOptionNames = Array.from(new Set([...builtinNames, ...externalPrograms])).sort();
+
+        // Only autocomplete the first word (command)
+        if (line.includes(" ")) return [[], line];
+
+        const hits = allOptionNames.filter((c) => c.startsWith(line));
+
+        if (hits.length === 0) {
+            process.stdout.write('\x07');
+            tabCount = 0;
+            return [[], line];
+        }
+
+        if (hits.length === 1) {
+            tabCount = 0;
+            return [[`${hits[0]} `], line];
+        }
+
+        const lcp = getLongestCommonPrefix(hits);
+        if (lcp.length > line.length) {
+            tabCount = 0;
+            return [[lcp], line];
+        } else {
+            if (line !== lastTabLine) {
+                tabCount = 0;
+                lastTabLine = line;
+            }
+            tabCount++;
+            if (tabCount === 1) {
+                process.stdout.write('\x07');
+            } else if (tabCount >= 2) {
+                process.stdout.write("\n" + hits.join("  ") + "\n");
+                rl.prompt(true);
+                tabCount = 0;
+            }
+            return [[], line];
+        }
+    },
+});
+
+rl.setPrompt("$ ");
+
+function exit(rl: Interface) {
+    rl.close();
+}
+
+function echo(rl: Interface, content: string, redirectFile: string | null, redirectErrorFile: string | null, isAppend: boolean, isErrorAppend: boolean, stream?: any) {
+    if (redirectErrorFile) {
+        if (!isErrorAppend) fsSync.writeFileSync(redirectErrorFile, "");
+        else if (!fsSync.existsSync(redirectErrorFile)) fsSync.writeFileSync(redirectErrorFile, "");
+    }
+
+    const output = `${content}\n`;
+    if (stream) {
+        stream.write(output);
+        stream.end();
+        return;
+    }
+
+    if (redirectFile) {
+        if (isAppend) fsSync.appendFileSync(redirectFile, output);
+        else fsSync.writeFileSync(redirectFile, output);
+    } else {
+        rl.write(output);
+    }
+}
+
+async function findCommandInPath(command: string) {
+    const directories = process.env.PATH?.split(path.delimiter);
+    if (!directories) return null;
+    for (const directory of directories) {
+        try {
+            const stat = await fs.stat(directory);
+            if (!stat.isDirectory()) continue;
+            const directoryFiles = await fs.readdir(directory);
+            for (const file of directoryFiles) {
+                const filePath = path.join(directory, file);
+                if (file === command) {
+                    await fs.access(filePath, fs.constants.X_OK);
+                    return filePath;
+                }
+            }
+        } catch (error) {}
+    }
+    return null;
+}
+
+async function type(rl: Interface, command: string, redirectFile: string | null, isAppend: boolean, stream?: any) {
+    let output = "";
+    if (Object.values(BuiltIns).includes(command as BuiltIns)) {
+        output = `${command} is a shell builtin\n`;
+    } else {
+        const commandFile = await findCommandInPath(command);
+        if (commandFile) {
+            output = `${command} is ${commandFile}\n`;
+        } else {
+            output = `${command}: not found\n`;
+        }
+    }
+
+    // if we have a PIPE stream, write to it and return
+    if (stream) {
+        stream.write(output);
+        return;
+    }
+
+    if (redirectFile) {
+        if (isAppend) {
+            fsSync.appendFileSync(redirectFile, output);
+        } else {
+            fsSync.writeFileSync(redirectFile, output);
+        }
+    } else {
+        rl.write(output);
+    }
+}
+
+function pwd(rl: Interface, redirectFile: string | null, isAppend: boolean, stream?: any) {
+    const output = `${process.cwd()}\n`;
+
+    if (stream) {
+        stream.write(output);
+        return;
+    }
+
+    if (redirectFile) {
+        if (isAppend) {
+            fsSync.appendFileSync(redirectFile, output);
+        } else {
+            fsSync.writeFileSync(redirectFile, output);
+        }
+    } else {
+        rl.write(output);
+    }
+}
+
+function cd(rl: Interface, args: string) {
+    let targetPath = args;
+
+    // check if the user typed ~
+    if (args === "~") {
+        //Replace ~ with the actual HOME path from the environment
+        targetPath = process.env.HOME ?? "";
+    }
+
+    try {
+        process.chdir(targetPath);
+    } catch (error) {
+        rl.write(`cd: ${args}: No such file or directory\n`);
+    }
+}
+
+function parseCommand(input: string): string[] {
+    const args: string[] = [];
+    let current = "";
+    let quoteChar:string | null = null; // Track if we are in ' or " or nothing
+    let isEscaped = false; // NEW: the "memory for the backslash
+
+    for (let i = 0; i < input.length; i++) {
+        const char = input[i];
+
+        // 1. If we are currently esacped, just take the char and reset
+        if (isEscaped) {
+            current += char;
+            isEscaped = false;
+            continue;
+        }
+
+        // -- UPDATED BACKSLASH LOGIC ---
+        if (char === "\\") {
+            if (quoteChar === null) {
+                //Rule: Outside quotes, always escape the next char
+                isEscaped = true;
+                continue;
+            } else if (quoteChar === '"') {
+                // Rule: Inside double quotes, only escape if the NEXT char is special
+                const nextChar = input[i + 1];
+                if (nextChar === "\\" || nextChar === '"' || nextChar === "$") {
+                    isEscaped = true;
+                    continue; // Consume the backslash
+                }
+                // If not special, it falls through and adds the "\" as a normal char
+            }
+        }
+        // ------------------------------------
+
+        // 3. existing logic
+        if ((char === "'" || char === '"') && (quoteChar === null || quoteChar === char)) {
+            // Logic: If we hit a quote AND (we aren't in a quote OR we hit the matching closer)
+            if (quoteChar === null) {
+                quoteChar = char; // Start quoting
+            } else {
+                quoteChar = null; // End quoting
+            }
+        } else if (char === " " && quoteChar === null) {
+            // Space only splits if we aren't inside ANY quote
+            if(current.length > 0) {
+                args.push(current);
+                current = "";
+            }
+        } else {
+            // Just a normal character (or a space inside quotes)
+            current += char;
+        }
+    }
+
+    // Push the very last argument if there is one
+    if (current.length > 0) {
+        args.push(current);
+    }
+    return args;
+}
+
+function history(rl: Interface, redirectFile: string | null, isAppend: boolean, limit: number | null, stream?: any) {
+    let output = "";
+
+    // 1. Decide where to start
+    // If limit is 5, we start 5 items from the end
+    const start = limit ? Math.max(0, commandHistory.length - limit) : 0;
+
+    for (let i = start; i < commandHistory.length; i++) {
+        // The number (i+1) is turned into a string and padded tp 5 characterswide.
+        // This matches the "   3" pattern for the test.
+        const index = (i + 1).toString().padStart(5, " ");
+
+        output += `${index}  ${commandHistory[i]}\n`;
+    }
+
+    if (stream) {
+        stream.write(output);
+        return;
+    }
+
+    if (redirectFile) {
+        if (isAppend) fsSync.appendFileSync(redirectFile, output);
+        else fsSync.writeFileSync(redirectFile, output);
+    } else {
+        rl.write(output);
+    }
+}
+
+async function executeCommand(rl: Interface, command: string, args: string[], redirectFile: string | null, redirectErrorFile: string | null, isAppend: boolean, isErrorAppend: boolean): Promise<void> {
+    const fileCommand = await findCommandInPath(command);
+    if (!fileCommand) {
+        const errorMsg = `${command}: not found\n`;
+        if (redirectErrorFile) {
+            if (isErrorAppend) fsSync.appendFileSync(redirectErrorFile, errorMsg);
+            else fsSync.writeFileSync(redirectErrorFile, errorMsg);
+        } else {
+            rl.write(errorMsg);
+        }
+        return;
+    }
+
+    return new Promise((resolve) => {
+        if (redirectFile) {
+            if (!isAppend || !fsSync.existsSync(redirectFile)) fsSync.writeFileSync(redirectFile, "");
+        }
+        if (redirectErrorFile) {
+            if (!isErrorAppend || !fsSync.existsSync(redirectErrorFile)) fsSync.writeFileSync(redirectErrorFile, "");
+        }
+
+        execFile(fileCommand, args, (error, stdout, stderr) => {
+            if (stderr) {
+                if (redirectErrorFile) {
+                    if (isErrorAppend) fsSync.appendFileSync(redirectErrorFile, stderr);
+                    else fsSync.writeFileSync(redirectErrorFile, stderr);
+                } else rl.write(stderr);
+            }
+            if (stdout) {
+                if (redirectFile) {
+                    if (isAppend) fsSync.appendFileSync(redirectFile, stdout);
+                    else fsSync.writeFileSync(redirectFile, stdout);
+                } else rl.write(stdout);
+            }
+            resolve();
+        });
+    });
+}
+
+async function executeMultiPipeline(rl: Interface, segments: string[][]) {
+    let previousBridge: any = null;
+
+    for (let i = 0; i < segments.length; i++) {
+        const cmdArgs = segments[i];
+        const cmd = cmdArgs[0];
+        const isLast = i === segments.length - 1;
+
+        const currentBridge = isLast ? null : new PassThrough();
+
+        if (Object.values(BuiltIns).includes(cmd as BuiltIns)) {
+            if (cmd === BuiltIns.ECHO) echo(rl, cmdArgs.slice(1).join(" "), null, null, false, false, currentBridge);
+            else if (cmd === BuiltIns.PWD) pwd(rl, null, false, currentBridge);
+            else if (cmd === BuiltIns.TYPE) await type(rl, cmdArgs[1], null, false, currentBridge);
+            else if (cmd === BuiltIns.HISTORY) {
+                const limit = cmdArgs[1] ? parseInt(cmdArgs[1]) : null;
+                history(rl, null, false, limit, currentBridge);
+            }
+
+            if (currentBridge) currentBridge.end();
+            if (previousBridge) previousBridge.resume();
+        } else {
+            const file = await findCommandInPath(cmd);
+            if (file) {
+                const proc = spawn(file, cmdArgs.slice(1));
+
+                if (previousBridge) previousBridge.pipe(proc.stdin);
+
+                if (currentBridge) {
+                    proc.stdout.pipe(currentBridge);
+                } else {
+                    proc.stdout.on('data', (data) => rl.write(data.toString()));
+                }
+                proc.stderr.on('data', (data) => rl.write(data.toString()));
+
+                if (isLast) {
+                    await new Promise<void>((resolve) => proc.on('close', () => resolve()));
+                }
+            }
+        }
+
+        previousBridge = currentBridge;
+    }
+}
+
+function repl() {
+    rl.prompt();
+    rl.once("line", async answer => {
+        // Record the command in history
+        if (answer.trim()) {
+            commandHistory.push(answer);
+
+            // CRITICAL FIX: Ensure full line is in readline's history
+            const internalRl = rl as any;
+            if (internalRl.history) {
+                // Find if the current entry is a fragment and remove it
+                const history = internalRl.history as string[];
+                const filteredHistory = history.filter(h => h !== answer && !answer.endsWith(h));
+                // Force the full answer to be the absolute first item
+                internalRl.history = [answer, ...filteredHistory];
+            }
+        }
+        const parsed = parseCommand(answer);
+
+        if (parsed.includes("|")) {
+            const segments: string[][] = [];
+            let currentSegment: string[] = [];
+            for (const word of parsed) {
+                if (word === "|") {
+                    segments.push(currentSegment);
+                    currentSegment = [];
+                } else {
+                    currentSegment.push(word);
+                }
+            }
+            segments.push(currentSegment);
+            await executeMultiPipeline(rl, segments);
+            rl.prompt();
+            return;
+        }
+
+        if (parsed.length === 0) {
+            rl.prompt();
+            return;
+        }
+
+        // --- Redirection Logic ---
+        let redirectFile: string | null = null;
+        let redirectErrorFile: string | null = null;
+        let isAppend = false;
+        let isErrorAppend = false;
+
+        // 1. Check for APPEND stdout (>> or 1>>)
+        let appendIndex = parsed.indexOf(">>");
+        if (appendIndex === -1) appendIndex = parsed.indexOf("1>>");
+
+        if (appendIndex !== -1) {
+            redirectFile = parsed[appendIndex + 1];
+            isAppend = true;
+            parsed.splice(appendIndex, 2);
+        } else {
+            // Normal stdout (> or 1>)
+            let outIndex = parsed.indexOf(">");
+            if (outIndex === -1) outIndex = parsed.indexOf("1>");
+            if (outIndex !== -1) {
+                redirectFile = parsed[outIndex + 1];
+                parsed.splice(outIndex, 2);
+            }
+        }
+
+        // 2. Check for stderr (2> or 2>>)
+        let errIndex = parsed.indexOf("2>>");
+        if (errIndex !== -1) {
+            redirectErrorFile = parsed[errIndex + 1];
+            isErrorAppend = true;
+            parsed.splice(errIndex, 2);
+        } else {
+            errIndex = parsed.indexOf("2>");
+            if (errIndex !== -1) {
+                redirectErrorFile = parsed[errIndex + 1];
+                parsed.splice(errIndex, 2);
+            }
+        }
+        // -------------------------------
+        const command = parsed[0];
+        const args = parsed.slice(1).join(" ");
+        const argsArray = parsed.slice(1);
+
+        if (command) {
+            switch(command) {
+                case BuiltIns.EXIT:
+                    exit(rl);
+                    return;
+                case BuiltIns.ECHO:
+                    echo(rl, args, redirectFile, redirectErrorFile, isAppend, isErrorAppend);
+                    break;
+                case BuiltIns.TYPE:
+                    await type(rl, args, redirectFile, isAppend);
+                    break;
+                case BuiltIns.PWD:
+                    pwd(rl, redirectFile, isAppend);
+                    break;
+                case BuiltIns.CD:
+                    cd(rl, args);
+                    break;
+                case BuiltIns.HISTORY:
+                    const limit = parsed[1] ? parseInt(parsed[1]) : null;
+                    history(rl, redirectFile, isAppend, limit);
+                    break;
+                default:
+                    await executeCommand(rl, command, argsArray, redirectFile, redirectErrorFile, isAppend, isErrorAppend);
+            }
+        }
+        repl();
+    });
+}
+
+repl();
