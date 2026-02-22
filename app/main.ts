@@ -81,6 +81,8 @@ const rl = createInterface({
 
       if (hits.length === 1) {
         tabCount = 0;
+        // return exactly what readline expects: [matches, currentToken]
+        // currentToken is everything from the start of the line up to the cursor
         return [[`${hits[0]} `], line];
       }
 
@@ -401,6 +403,14 @@ function repl() {
     // Record the command in history
     if (answer.trim()) {
       commandHistory.push(answer);
+      
+      // EXPLICIT SYNC: Ensure internal history is accurate
+      const internalRl = rl as any;
+      if (internalRl.history) {
+        if (internalRl.history[0] !== answer) {
+          internalRl.history.unshift(answer);
+        }
+      }
     }
     const parsed = parseCommand(answer);
 
