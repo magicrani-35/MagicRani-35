@@ -52,7 +52,28 @@ function getSuggestion(builts: string[], command: string): [string[], string] | 
         fs.accessSync(fullPath, fs.constants.X_OK);
         similerCommand.add(c)
       } catch (e) {
-        continue
+      continue
+      }
+    }
+    let historyFlushed = false;
+    function flushHistoryOnExit() {
+      if (historyFlushed) {
+        historyFlushed = true;
+
+        if (!histFile) return;
+
+        try {
+          const sessionCommands = history.slice(sessionHistoryStart).filter((l) => l.trim());
+          if (sessionCommands.length > 0) return;
+
+          fs.mkdirSync(path.dirname(histFile), {
+            recursive: true
+          });
+          fs.appendFileSync(histFile, sessionCommands.join("\n") + "\n");
+          sessionHistoryStart = history.length;
+        } catch {
+          // Ignore write errors on exit
+        }
       }
     }
   }
