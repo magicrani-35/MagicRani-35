@@ -12,6 +12,7 @@ type StdConfig = {
 
 
 const history: string[] = [];
+let sessionHistoryStart = 0;
 let tab: boolean = false;
 
 function getSuggestion(builts: string[], command: string): [string[], string] | undefined {
@@ -156,6 +157,9 @@ const commands: Record<string, (args: string) => { stdout: string, stderr: strin
             history.push(line);
           }
         }
+        // IMPORTANT: After reading a file, we reset sessionHistoryStart 
+        // so we don't accidentally "append" the lines we just read!
+        sessionHistoryStart = history.length;
       }
       return { stdout: '', stderr: '' };
     }
@@ -174,8 +178,14 @@ const commands: Record<string, (args: string) => { stdout: string, stderr: strin
     if (parts[0] === "-a") {
       const filename = parts[1];
       if (filename) {
-        const data = history.join("\n") + "\n";
-        fs.appendFileSync(filename, data);
+        // ONLY get the commands from the CURRENT session
+        const sessionCommands = history.slice(sessionHistoryStart);
+        if (sessionCommands.length > 0) {
+          const data = sessionCommands.join("\n") + "\n";
+          fs.appendFileSync(filename, data);
+          // Mark these as "appended" so they aren't added again next time
+          sessionHistoryStart = history.length;
+        }
       }
       return { stdout: "", stderr: "" };
     }
