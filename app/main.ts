@@ -145,33 +145,44 @@ const commands: Record<string, (args: string) => { stdout: string, stderr: strin
   'history': (args) => {
     const parts = args.trim().split(/\s+/);
 
-    // Case 1: history -r <filename>
+    // Case 1: history -r <filename> (Read)
     if (parts[0] === "-r") {
       const filename = parts[1];
       if (filename && fs.existsSync(filename)) {
         const fileContent = fs.readFileSync(filename, 'utf-8');
-        // Split file into lines and add each one to history
         const lines = fileContent.split('\n');
         for (const line of lines) {
           if (line.trim()) {
             history.push(line);
           }
         }
-        return { stdout: '', stderr: '' };
       }
+      return { stdout: '', stderr: '' };
     }
+
+    // Case 2: history -w <filename> (Write)
+    if (parts[0] === "-w") {
+      const filename = parts[1];
+      if (filename) {
+        const data = history.join("\n") + "\n";
+        fs.writeFileSync(filename, data);
+      }
+      return { stdout: "", stderr: "" };
+    }
+
+    // Case 3: Normal history (with optional limit)
     let start;
     if (args && !isNaN(Number(args))) {
-      start = Math.max(0,history.length - Number(args));
+      start = Math.max(0, history.length - Number(args));
     } else {
-      start = 0
+      start = 0;
     }
-    let response = ''
-    for (let i=start; i < history.length; i++) {
+    let response = '';
+    for (let i = start; i < history.length; i++) {
       const paddedIndex = (i + 1).toString().padStart(5, ' ');
-      response += `${paddedIndex} ${history[i]}\n`
+      response += `${paddedIndex}  ${history[i]}\n`;
     }
-    return { stdout: response, stderr: ''}
+    return { stdout: response, stderr: '' };
   }
 }
 
