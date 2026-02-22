@@ -135,3 +135,29 @@ process.on("SIGTERM", () => {
 flushHistoryOnExit();
 process.exit(143);
 });
+#############################
+the FIX:
+
+// ... existing code ...
+
+// Flush in-memory session history to HISTFILE once (on exit)
+let historyFlushed = false;
+function flushHistoryOnExit() {
+if (historyFlushed) return;
+historyFlushed = true;
+
+if (!histFile) return;
+
+try {
+const sessionCommands = history.slice(sessionHistoryStart).filter((l) => l.trim());
+if (sessionCommands.length === 0) return;
+
+    fs.mkdirSync(path.dirname(histFile), { recursive: true });
+    fs.appendFileSync(histFile, sessionCommands.join("\n") + "\n");
+    sessionHistoryStart = history.length;
+} catch {
+// Ignore write errors on exit
+}
+}
+
+// ... existing code ...

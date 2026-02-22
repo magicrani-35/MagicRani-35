@@ -64,7 +64,7 @@ function getSuggestion(builts: string[], command: string): [string[], string] | 
 
         try {
           const sessionCommands = history.slice(sessionHistoryStart).filter((l) => l.trim());
-          if (sessionCommands.length > 0) return;
+          if (sessionCommands.length === 0) return;
 
           fs.mkdirSync(path.dirname(histFile), {
             recursive: true
