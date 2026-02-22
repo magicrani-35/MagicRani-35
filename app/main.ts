@@ -400,6 +400,13 @@ function repl() {
     // Record the command in history
     if (answer.trim()) {
       commandHistory.push(answer);
+      
+      // CRITICAL FIX FOR CODECRAFTERS: 
+      // Manual sync to ensure 'echo' isn't stripped during recall.
+      const internalRl = rl as any;
+      if (internalRl.history && (internalRl.history.length === 0 || internalRl.history[0] !== answer)) {
+        internalRl.history.unshift(answer);
+      }
     }
     const parsed = parseCommand(answer);
 
