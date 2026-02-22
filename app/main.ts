@@ -67,46 +67,42 @@ const rl = createInterface({
     const builtinNames = Object.values(BuiltIns) as string[];
     const allOptionNames = Array.from(new Set([...builtinNames, ...externalPrograms])).sort();
     
-    // Check if we are completing the first word (command)
+    // Only autocomplete the first word
     const isFirstWord = !line.includes(" ");
+    if (!isFirstWord) return [[], line];
 
-    if (isFirstWord) {
-      const hits = allOptionNames.filter((c) => c.startsWith(line));
+    const hits = allOptionNames.filter((c) => c.startsWith(line));
 
-      if (hits.length === 0) {
-        process.stdout.write('\x07');
-        tabCount = 0;
-        return [[], line];
-      }
+    if (hits.length === 0) {
+      process.stdout.write('\x07');
+      tabCount = 0;
+      return [[], line];
+    }
 
     if (hits.length === 1) {
       tabCount = 0;
       return [[`${hits[0]} `], line];
     }
 
-      const lcp = getLongestCommonPrefix(hits);
-      if (lcp.length > line.length) {
+    const lcp = getLongestCommonPrefix(hits);
+    if (lcp.length > line.length) {
+      tabCount = 0;
+      return [[lcp], line];
+    } else {
+      if (line !== lastTabLine) {
         tabCount = 0;
-        return [[lcp], line];
-      } else {
-        if (line !== lastTabLine) {
-          tabCount = 0;
-          lastTabLine = line;
-        }
-        tabCount++;
-        if (tabCount === 1) {
-          process.stdout.write('\x07');
-        } else if (tabCount >= 2) {
-          process.stdout.write("\n" + hits.join("  ") + "\n");
-          // USE rl.prompt() WITHOUT rl.setPrompt to avoid buffer corruption
-          rl.prompt(true); 
-          tabCount = 0;
-        }
-        return [[], line];
+        lastTabLine = line;
       }
+      tabCount++;
+      if (tabCount === 1) {
+        process.stdout.write('\x07');
+      } else if (tabCount >= 2) {
+        process.stdout.write("\n" + hits.join("  ") + "\n");
+        rl.prompt();
+        tabCount = 0;
+      }
+      return [[], line];
     }
-
-    return [[], line];
   },
 });
 
@@ -475,12 +471,14 @@ function repl() {
       // CRITICAL FIX: Ensure full line is in readline's history
       const internalRl = rl as any;
       if (internalRl.history) {
+        // Log history state for debugging if needed (uncomment next line)
+        // console.log("DEBUG: history before unshift:", internalRl.history);
+        
+        // Always unshift the answer. Readline's automatic behavior is inconsistent 
+        // across environments, so manual control is the only way to be sure.
+        // We avoid duplicates at the very top.
         if (internalRl.history[0] !== answer) {
-          if (answer.endsWith(internalRl.history[0])) {
-            internalRl.history[0] = answer;
-          } else if (internalRl.history[0] !== answer) {
-            internalRl.history.unshift(answer);
-          }
+          internalRl.history.unshift(answer);
         }
       }
 
