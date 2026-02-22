@@ -68,9 +68,8 @@ const rl = createInterface({
     const builtinNames = Object.values(BuiltIns) as string[];
     const allOptionNames = Array.from(new Set([...builtinNames, ...externalPrograms])).sort();
     
-    // Only autocomplete the first word
-    const isFirstWord = !line.includes(" ");
-    if (!isFirstWord) return [[], line];
+    // Only autocomplete the first word (command)
+    if (line.includes(" ")) return [[], line];
 
     const hits = allOptionNames.filter((c) => c.startsWith(line));
 
@@ -82,8 +81,6 @@ const rl = createInterface({
 
     if (hits.length === 1) {
       tabCount = 0;
-      // return exactly what readline expects: [matches, originalLine]
-      // currentToken is line because we are autocompleting the start of the line
       return [[`${hits[0]} `], line];
     }
 
@@ -397,8 +394,20 @@ async function executeMultiPipeline(rl: Interface, segments: string[][]) {
 function repl() {
   rl.prompt();
   rl.once("line", async answer => {
-    // Moved commandHistory.push and repair logic inside if (command) block
-    // to avoid double-processing
+    // Record the command in history
+    if (answer.trim()) {
+      commandHistory.push(answer);
+      
+      // CRITICAL FIX: Ensure full line is in readline's history
+      const internalRl = rl as any;
+      if (internalRl.history) {
+        // Find if the current entry is a fragment and remove it
+        const history = internalRl.history as string[];
+        const filteredHistory = history.filter(h => h !== answer && !answer.endsWith(h));
+        // Force the full answer to be the absolute first item
+        internalRl.history = [answer, ...filteredHistory];
+      }
+    }
     const parsed = parseCommand(answer);
 
     if (parsed.includes("|")) {
@@ -466,30 +475,6 @@ function repl() {
     const argsArray = parsed.slice(1);
 
     if (command) {
-      // Record to commandHistory for the builtin command
-      if (answer.trim()) {
-        commandHistory.push(answer);
-      }
-
-      // CRITICAL FIX: Ensure full line is in readline's history
-      const internalRl = rl as any;
-      if (internalRl.history) {
-        // Log history state for debugging if needed (uncomment next line)
-        // console.log("DEBUG: history before fix:", internalRl.history);
-        
-        // Find any corrupted entry (missing prefix) and remove it
-        // readline might have added 'banana mango' automatically.
-        internalRl.history = internalRl.history.filter((h: string) => h !== answer.split(" ").slice(1).join(" "));
-
-        // Always ensure the definitive full command is at the top.
-        if (internalRl.history[0] !== answer) {
-          internalRl.history.unshift(answer);
-        }
-        
-        // Remove duplicates of the answer itself that might have been added
-        internalRl.history = [internalRl.history[0], ...internalRl.history.slice(1).filter((h: string) => h !== answer)];
-      }
-
       switch(command) {
         case BuiltIns.EXIT:
           exit(rl);
