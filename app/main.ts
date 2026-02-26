@@ -54,7 +54,70 @@ function flushHistoryOnExit() {
   }
 }
 
-function getSuggestion(builts: string[], command: string): [string[], string] | undefined {
+function getSuggestion(builts: string[], line: string): [string[], string] | undefined {
+  if (line.includes(" ")) {
+    const parts = line.split(" ");
+    const lastPart = parts[parts.length - 1];
+    let dirPath = lastPart.includes("/") ? path.dirname(lastPart) : ".";
+    let fileNamePrefix = path.basename(lastPart);
+
+    let searchPath = lastPart.endsWith("/") ? lastPart : dirPath;
+    let prefix = lastPart.endsWith("/") ? "" : fileNamePrefix;
+
+    if (!fs.existsSync(searchPath)) {
+      return [[], line];
+    }
+
+    const files = fs.readdirSync(searchPath);
+    const matches = files
+      .filter((f) => f.startsWith(prefix))
+      .map((f) => {
+        const fullPath = path.join(searchPath, f);
+        try {
+          const isDir = fs.statSync(fullPath).isDirectory();
+          return f + (isDir ? "/" : " ");
+        } catch (e) {
+          return f + " ";
+        }
+      })
+      .sort();
+
+    if (matches.length === 0) {
+      process.stdout.write('\x07');
+      return [[], line];
+    } else if (matches.length === 1) {
+      const completedLine = line.slice(0, line.length - prefix.length) + matches[0];
+      return [[completedLine], line];
+    } else {
+      if (!tab) {
+        // Find longest common prefix among matches
+        let lcp = matches[0];
+        for (let i = 1; i < matches.length; i++) {
+          while (!matches[i].startsWith(lcp) && lcp.length > 0) {
+            lcp = lcp.slice(0, -1);
+          }
+        }
+        if (lcp.length > prefix.length) {
+          const completedLine = line.slice(0, line.length - prefix.length) + lcp;
+          tab = false;
+          return [[completedLine], line];
+        } else {
+          process.stdout.write('\x07');
+          tab = true;
+          return [[], line];
+        }
+      } else {
+        tab = false;
+        process.stdout.write('\n');
+        process.stdout.write(matches.map(m => m.trim()).sort().join("  "));
+        process.stdout.write('\n');
+        process.stdout.write(`$ ${line}`);
+        return [[], line];
+      }
+    }
+  }
+
+  const command = line;
   const similerCommand = new Set()
   const hits = builts.filter((value) => value.startsWith(command));
   hits.forEach((value) => similerCommand.add(value));
@@ -63,17 +126,21 @@ function getSuggestion(builts: string[], command: string): [string[], string] | 
     if (!fs.existsSync(p)) {
       continue
     }
-    for (let c of fs.readdirSync(p)) {
-      if (!c.startsWith(command)) {
-        continue
+    try {
+      for (let c of fs.readdirSync(p)) {
+        if (!c.startsWith(command)) {
+          continue
+        }
+        const fullPath = path.join(p, c);
+        try {
+          fs.accessSync(fullPath, fs.constants.X_OK);
+          similerCommand.add(c)
+        } catch (e) {
+          // ignore
+        }
       }
-      const fullPath = path.join(p, c);
-      try {
-        fs.accessSync(fullPath, fs.constants.X_OK);
-        similerCommand.add(c)
-      } catch (e) {
-        // ignore
-      }
+    } catch (e) {
+      // ignore readdir errors
     }
   }
   const allCommand = [...similerCommand].sort() as string[]
@@ -83,13 +150,20 @@ function getSuggestion(builts: string[], command: string): [string[], string] | 
     return [[`${allCommand[0]} `], command]
   } else {
     if (!tab) {
-      const isWithSamePrefix = allCommand.every((value) => value.startsWith(allCommand[0]));
-      if (isWithSamePrefix) {
+      // Find longest common prefix among command matches
+      let lcp = allCommand[0];
+      for (let i = 1; i < allCommand.length; i++) {
+        while (!allCommand[i].startsWith(lcp) && lcp.length > 0) {
+          lcp = lcp.slice(0, -1);
+        }
+      }
+      if (lcp.length > command.length) {
         tab = false
-        return [[allCommand[0]], command]
+        return [[lcp], command]
       } else {
         process.stdout.write('\x07')
         tab = true;
+        return [[], command]
       }
     } else {
       tab = false;
@@ -97,8 +171,8 @@ function getSuggestion(builts: string[], command: string): [string[], string] | 
       process.stdout.write(allCommand.sort().join("  "));
       process.stdout.write('\n');
       process.stdout.write(`$ ${command}`);
+      return [[], `${command}`];
     }
-    return [[], `${command}`];
   }
 }
 
@@ -253,6 +327,7 @@ const rl = createInterface({
   input: process.stdin,
   output: process.stdout,
   completer: completion,
+  terminal: true,
 });
 
 rl.setPrompt("$ ");
